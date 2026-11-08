@@ -5,9 +5,6 @@
 //! The snake-case names match what Home Assistant's Home Connect integration shows, so the
 //! automations Jim already has keep their option names.
 
-// Card HB is the first caller; drop this allow when it lands.
-#![allow(dead_code)]
-
 /// Setting key for power.
 pub(crate) const POWER_STATE: &str = "BSH.Common.Setting.PowerState";
 /// Enum value for power on.
@@ -23,10 +20,12 @@ pub(crate) const OPERATION_STATE: &str = "BSH.Common.Status.OperationState";
 /// Status key: whether remote start is currently allowed.
 pub(crate) const REMOTE_START_ALLOWED: &str = "BSH.Common.Status.RemoteControlStartAllowed";
 /// Status key: whether remote control is active.
+#[allow(dead_code)] // a documented key the entity table doesn't use
 pub(crate) const REMOTE_CONTROL_ACTIVE: &str = "BSH.Common.Status.RemoteControlActive";
 /// Event key when the active program changes.
 pub(crate) const ACTIVE_PROGRAM: &str = "BSH.Common.Root.ActiveProgram";
 /// Event key when the selected program changes.
+#[allow(dead_code)] // a documented key the entity table doesn't use
 pub(crate) const SELECTED_PROGRAM: &str = "BSH.Common.Root.SelectedProgram";
 /// Command key to resume a paused program.
 pub(crate) const RESUME_COMMAND: &str = "BSH.Common.Command.ResumeProgram";

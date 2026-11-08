@@ -7,9 +7,6 @@
 //! caller feeds it whatever chunks `reqwest::Response::chunk` returns, which may split a frame
 //! anywhere (even inside a multi-byte character or between `\r` and `\n`).
 
-// Card HB is the first caller; drop this allow when it lands.
-#![allow(dead_code)]
-
 /// The largest event (all its lines together) the parser accepts, in bytes.
 pub(crate) const MAX_EVENT_BYTES: usize = 1024 * 1024;
 

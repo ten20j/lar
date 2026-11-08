@@ -21,7 +21,7 @@ fn default_stream_timeout_secs() -> u64 {
 }
 
 /// The contents of `plugins/home_connect.yaml`.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeConnectConfig {
     /// The Client ID of your app on developer.home-connect.com.
@@ -41,4 +41,17 @@ pub struct HomeConnectConfig {
     #[serde(default = "default_stream_timeout_secs")]
     #[schemars(extend("x-lar-advanced" = true))]
     pub stream_timeout_secs: u64,
+}
+
+impl std::fmt::Debug for HomeConnectConfig {
+    // The client secret must never reach a log or a trace.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HomeConnectConfig")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("scope", &self.scope)
+            .field("api_base", &self.api_base)
+            .field("stream_timeout_secs", &self.stream_timeout_secs)
+            .finish()
+    }
 }

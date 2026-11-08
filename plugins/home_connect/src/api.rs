@@ -11,9 +11,6 @@
 //! refresh stays the caller's job. Home Connect allows 50 requests a minute and 10 failing
 //! requests in a row blocks the client, so nothing here retries on its own.
 
-// Card HB is the first caller; drop this allow when it lands.
-#![allow(dead_code)]
-
 use std::fmt;
 use std::time::Duration;
 
@@ -38,6 +35,7 @@ pub(crate) struct Secret(String);
 
 impl Secret {
     /// Wraps a value.
+    #[cfg(test)]
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
