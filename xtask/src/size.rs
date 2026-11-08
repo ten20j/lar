@@ -43,7 +43,7 @@ pub fn run(args: &crate::SizeArgs) -> Result<()> {
 /// Release profiles already strip, so this is usually the file size; for others it gives the
 /// comparable number. If `strip` can't handle the file (a foreign target), the original size is
 /// the answer, which is right whenever the profile stripped it.
-fn stripped_size(bin: &Path) -> Result<u64> {
+pub(crate) fn stripped_size(bin: &Path) -> Result<u64> {
     let original = sample::file_len(bin)?;
     let tmp = bin.with_extension("stripped");
     std::fs::copy(bin, &tmp)?;

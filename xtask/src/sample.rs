@@ -36,7 +36,7 @@ pub struct Sample {
 // ---------------------------------------------------------------- parsers
 
 /// Looks up `Key:   <n> kB` in /proc-style text and returns bytes.
-fn kb_field(text: &str, key: &str) -> Option<u64> {
+pub(crate) fn kb_field(text: &str, key: &str) -> Option<u64> {
     let rest = text
         .lines()
         .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?;

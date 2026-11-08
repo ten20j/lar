@@ -67,7 +67,7 @@ pub fn run(args: &crate::StartupArgs) -> Result<()> {
 }
 
 /// Finds the `READY <ms>` line and returns its number.
-fn parse_ready(stdout: &str) -> Option<f64> {
+pub(crate) fn parse_ready(stdout: &str) -> Option<f64> {
     stdout
         .lines()
         .find_map(|l| l.trim().strip_prefix("READY "))?

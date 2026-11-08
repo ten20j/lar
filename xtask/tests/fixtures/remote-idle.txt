@@ -1,0 +1,68 @@
+@@@ BEGIN ready
+READY 38
+@@@ END
+@@@ BEGIN clk_tck
+100
+@@@ END
+@@@ BEGIN status t=1000000000000
+Name:	lar
+Umask:	0022
+State:	S (sleeping)
+Tgid:	4242
+Pid:	4242
+PPid:	1
+VmPeak:	   21504 kB
+VmSize:	   20480 kB
+VmHWM:	    7424 kB
+VmRSS:	    6912 kB
+RssAnon:	    2048 kB
+RssFile:	    4864 kB
+Threads:	3
+voluntary_ctxt_switches:	1500
+nonvoluntary_ctxt_switches:	12
+@@@ END
+@@@ BEGIN smaps_rollup t=1000000000000
+00400000-7ffc1e9f2000 ---p 00000000 00:00 0                        [rollup]
+Rss:                6912 kB
+Pss:                5120 kB
+Pss_Dirty:          2048 kB
+Shared_Clean:       3000 kB
+Private_Dirty:      2048 kB
+@@@ END
+@@@ BEGIN stat t=1000000000000
+4242 (lar) S 1 4242 4242 0 -1 4194560 1200 0 0 0 30 10 0 0 20 0 3 0 123456 20971520 1728 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 1 0 0 0 0 0
+@@@ END
+@@@ BEGIN status t=1030000000000
+Name:	lar
+State:	S (sleeping)
+VmRSS:	    7168 kB
+Threads:	3
+voluntary_ctxt_switches:	1530
+nonvoluntary_ctxt_switches:	12
+@@@ END
+@@@ BEGIN smaps_rollup t=1030000000000
+00400000-7ffc1e9f2000 ---p 00000000 00:00 0                        [rollup]
+Rss:                7168 kB
+Pss:                5376 kB
+@@@ END
+@@@ BEGIN stat t=1030000000000
+4242 (lar) S 1 4242 4242 0 -1 4194560 1200 0 0 0 30 11 0 0 20 0 3 0 123456 20971520 1728 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 1 0 0 0 0 0
+@@@ END
+@@@ BEGIN status t=1060000000000
+Name:	lar
+State:	S (sleeping)
+VmRSS:	    7168 kB
+Threads:	4
+voluntary_ctxt_switches:	1560
+nonvoluntary_ctxt_switches:	12
+@@@ END
+@@@ BEGIN smaps_rollup t=1060000000000
+00400000-7ffc1e9f2000 ---p 00000000 00:00 0                        [rollup]
+Rss:                7168 kB
+Pss:                5376 kB
+@@@ END
+@@@ BEGIN stat t=1060000000000
+4242 (lar) S 1 4242 4242 0 -1 4194560 1200 0 0 0 30 12 0 0 20 0 4 0 123456 20971520 1728 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 1 0 0 0 0 0
+@@@ END
+@@@ BEGIN shutdown t0=1061000000000 t1=1061012000000 status=0
+@@@ END

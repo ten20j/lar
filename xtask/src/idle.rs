@@ -139,7 +139,7 @@ fn terminate(child: &mut Child) -> Result<u64> {
 }
 
 /// Reduces the samples to the `idle` block (`shutdown_ms` is filled in by the caller).
-fn summarize(samples: &[Sample]) -> Option<Idle> {
+pub(crate) fn summarize(samples: &[Sample]) -> Option<Idle> {
     let first = samples.first()?;
     let last = samples.last()?;
     let rss: Vec<u64> = samples.iter().map(|s| s.rss_bytes).collect();
@@ -179,7 +179,7 @@ fn summarize(samples: &[Sample]) -> Option<Idle> {
     })
 }
 
-fn print_table(i: &Idle) {
+pub(crate) fn print_table(i: &Idle) {
     println!("| metric | value |\n|---|---|");
     println!("| duration | {} s |", i.duration_s);
     println!(
