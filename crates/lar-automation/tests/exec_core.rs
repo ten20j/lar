@@ -288,7 +288,7 @@ async fn response_variable_is_stored() {
         .await
         .unwrap();
     assert_eq!(sc.vars.get("resp"), Some(&json!({"answer": 42})));
-    assert_eq!(d.calls()[1].data["message"], "42");
+    assert_eq!(d.calls()[1].data["message"], json!(42)); // native types (card T)
 }
 
 #[tokio::test(start_paused = true)]
