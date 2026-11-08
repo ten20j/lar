@@ -1,4 +1,7 @@
 //! SQLite backend: WAL mode, `synchronous=FULL`, each write its own transaction.
+//!
+//! `fullfsync` matters on macOS, where plain `fsync` leaves data in the drive's cache: without
+//! it, `synchronous=FULL` isn't power-loss safe on the Mac mini. SQLite ignores it elsewhere.
 
 use std::path::Path;
 
@@ -26,6 +29,7 @@ impl SqliteStore {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
+             PRAGMA fullfsync = ON;
              PRAGMA busy_timeout = 5000;
              CREATE TABLE IF NOT EXISTS states (
                  entity_id TEXT PRIMARY KEY,
