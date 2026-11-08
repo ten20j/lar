@@ -29,7 +29,7 @@ fn default_poll_interval_secs() -> u64 {
 }
 
 /// The contents of `plugins/lg_thinq.yaml`.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LgThinqConfig {
     /// A personal access token from the LG ThinQ Connect developer site.
@@ -49,4 +49,17 @@ pub struct LgThinqConfig {
     #[serde(default)]
     #[schemars(extend("x-lar-advanced" = true))]
     pub api_base: Option<String>,
+}
+
+// Hand-written so `{:?}` can never print the access token (plan rule 6).
+impl std::fmt::Debug for LgThinqConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LgThinqConfig")
+            .field("access_token", &"<secret>")
+            .field("country", &self.country)
+            .field("region", &self.region)
+            .field("poll_interval_secs", &self.poll_interval_secs)
+            .field("api_base", &self.api_base)
+            .finish()
+    }
 }
