@@ -462,17 +462,23 @@ pub fn parse_os_release(text: &str) -> Option<String> {
     Some(v.trim().trim_matches('"').to_string())
 }
 
-/// Takes `bench/.measure.lock`, blocking until it's free. The lock is held until the file drops.
-pub fn measure_lock(ws: &Workspace) -> Result<std::fs::File> {
-    let dir = ws.root.join("bench");
-    std::fs::create_dir_all(&dir)?;
+/// Takes the machine-wide measurement lock, blocking until it's free. The lock is held until
+/// the file drops.
+///
+/// It lives in `/tmp`, not in the workspace, so agents measuring from different git worktrees
+/// of this repo also take turns: two measurements at once would disturb each other's CPU and
+/// startup numbers.
+pub fn measure_lock(_ws: &Workspace) -> Result<std::fs::File> {
+    let path = std::path::Path::new("/tmp/lar-measure.lock");
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(".measure.lock"))?;
-    eprintln!("waiting for bench/.measure.lock...");
-    f.lock().context("locking bench/.measure.lock")?;
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    eprintln!("waiting for {}...", path.display());
+    f.lock()
+        .with_context(|| format!("locking {}", path.display()))?;
     Ok(f)
 }
 

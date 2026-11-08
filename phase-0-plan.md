@@ -606,7 +606,7 @@ Only the block that matches `kind` (`size`, `idle` or `startup`) is present. Val
 
 - **Owns:** the root files marked [F] in §5.2, every crate's `Cargo.toml`, every [F] source file, and a compiling stub of every other source file.
 - **Steps:**
-  1. `git init`. `.gitignore`: `target/`, `*.db`, `secrets.yaml`, `bench/.measure.lock`. First commit: the two plan files.
+  1. `git init`. `.gitignore`: `target/`, `*.db`, `secrets.yaml`, `/tmp/lar-measure.lock`. First commit: the two plan files.
   2. `rust-toolchain.toml`, workspace `Cargo.toml` (`[workspace.dependencies]` from §5.1, `[workspace.package]`, profiles from §5.3), license files, `.cargo/config.toml` with the alias `xtask = "run --package xtask --"`.
   3. Every crate in §5.2 with its manifest and the features from §5.3. Each crate depends only on what its contracts need (for example `lar-config` → `lar-plugin-api`; `lar-automation` → `lar-core`, `lar-config`).
   4. The contracts in §5.4–§5.8, with `clock.rs`, `testing.rs`, `conformance.rs`, `EntityId` and `PluginConfig::parse` fully implemented.
@@ -785,7 +785,7 @@ Only the block that matches `kind` (`size`, `idle` or `startup`) is present. Val
     - macOS: `ps -o rss=,time= -p <pid>`; the `footprint` tool for phys_footprint; `top -l 2 -pid <pid> -stats pid,idlew,th` for idle wakeups and threads. Check each tool's `man` page for the exact flags. Parse defensively and record `null` rather than guess.
   - `startup`: run `lar serve --exit-when-ready` N times; record the `READY` ms and the wall time from spawn to exit.
   - `budgets`: compare results with `budgets.toml` (format in card I) and exit 1 with a readable table if anything is over.
-  - Hold `bench/.measure.lock` (via `std::fs::File::lock`) during `idle` and `startup`, so parallel agents take turns.
+  - Hold `/tmp/lar-measure.lock` (via `std::fs::File::lock`) during `idle` and `startup`, so parallel agents take turns.
   - When `--host` is given, call `crate::remote::idle` / `crate::remote::startup` (stubs in J's `remote.rs`) instead of measuring locally. Don't edit `remote.rs` or `main.rs`.
   - Find built binaries through `cargo metadata`'s `target_directory`, so a shared `CARGO_TARGET_DIR` works.
 - **Tests:** parsers against captured output from both operating systems; budget comparisons (under, over, ratchet with a zero baseline skipped); an end-to-end `idle --duration 5s --warmup 1s --interval 1s` against F's stub `lar`.
