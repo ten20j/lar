@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ e.id }}{% endblock %}
+{% block body %}
+<h1>{{ e.id }}</h1>
+{% if done %}<p class="notice" role="status">Done: {{ done }}</p>{% endif %}
+{% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
+<table>
+<tr><th>State</th><td>{{ e.state }}</td></tr>
+<tr><th>Last changed</th><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
+<tr><th>Last updated</th><td><time datetime="{{ e.updated_utc }}">{{ e.updated }}</time></td></tr>
+<tr><th>Plugin</th><td>{% if e.owner %}<a href="/ui/plugins/{{ e.owner|urlencode }}">{{ e.owner }}</a>{% else %}<span class="muted">none</span>{% endif %}</td></tr>
+</table>
+<h2>Attributes</h2>
+<table>
+<tr><th>Name</th><th>Value</th></tr>
+{% for a in attributes %}
+<tr><td>{{ a.name }}</td><td><code>{{ a.value }}</code></td></tr>
+{% else %}
+<tr><td colspan="2" class="muted">None.</td></tr>
+{% endfor %}
+</table>
+<h2>Controls</h2>
+{% for c in controls %}
+<form method="post" action="/ui/entities/{{ e.id|urlencode }}/call">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="action" value="{{ c.action }}">
+{% if c.kind == "select" %}
+<label for="v-{{ c.action }}">{{ c.action }}</label>
+<select id="v-{{ c.action }}" name="v">
+{% for o in c.options %}<option value="{{ o }}"{% if o == c.selected %} selected{% endif %}>{{ o }}</option>{% endfor %}
+</select>
+{% elif c.kind == "number" %}
+<label for="v-{{ c.action }}">{{ c.action }}</label>
+<input id="v-{{ c.action }}" type="number" name="v" step="{{ c.step }}"{% if c.min is not none %} min="{{ c.min }}"{% endif %}{% if c.max is not none %} max="{{ c.max }}"{% endif %}{% if c.value is not none %} value="{{ c.value }}"{% endif %}>
+{% elif c.kind == "json" %}
+<label for="data-{{ c.action }}">{{ c.action }}: data (a JSON object)</label>
+<textarea id="data-{{ c.action }}" name="data" spellcheck="false"></textarea>
+{% endif %}
+<button type="submit">{{ c.label }}</button>
+</form>
+{% else %}
+<p class="muted">No controls.</p>
+{% endfor %}
+<p><a href="/ui/">Back to status</a></p>
+{% endblock %}

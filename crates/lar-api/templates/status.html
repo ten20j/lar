@@ -33,7 +33,7 @@
 <table>
 <tr><th>Entity</th><th>State</th><th>Last changed</th></tr>
 {% for e in entities %}
-<tr><td>{{ e.id }}</td><td>{{ e.state }}</td><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
+<tr><td><a href="/ui/entities/{{ e.id|urlencode }}">{{ e.id }}</a></td><td>{{ e.state }}</td><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
 {% else %}
 <tr><td colspan="3" class="muted">No entities.</td></tr>
 {% endfor %}
