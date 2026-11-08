@@ -83,6 +83,9 @@ pub struct IdleArgs {
     /// Comma-separated cargo features.
     #[arg(long)]
     pub features: Option<String>,
+    /// Build without the default features.
+    #[arg(long)]
+    pub no_default_features: bool,
 }
 
 /// Flags for `cargo xtask startup`.
@@ -107,6 +110,9 @@ pub struct StartupArgs {
     /// Comma-separated cargo features.
     #[arg(long)]
     pub features: Option<String>,
+    /// Build without the default features.
+    #[arg(long)]
+    pub no_default_features: bool,
 }
 
 /// Flags for `cargo xtask cross`.

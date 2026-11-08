@@ -1,0 +1,30 @@
+ File  .text     Size Crate
+ 6.6%  13.2% 490.8KiB std
+ 5.9%  11.8% 439.4KiB minijinja
+ 5.0%  10.0% 373.0KiB redb
+ 4.5%   8.9% 331.9KiB serde_saphyr
+ 3.8%   7.6% 284.0KiB rustls
+ 3.5%   6.9% 258.1KiB lar_config
+ 2.3%   4.6% 172.6KiB reqwest
+ 1.7%   3.4% 126.4KiB clap_builder
+ 1.5%   3.1% 113.6KiB jiff
+ 1.4%   2.7% 101.8KiB ring
+ 1.1%   2.3%  84.7KiB lar_store
+ 1.1%   2.1%  79.5KiB lar_api
+ 1.0%   2.0%  73.8KiB annotate_snippets
+ 1.0%   2.0%  73.4KiB tokio
+ 0.8%   1.6%  60.0KiB lar_plugin_ntfy
+ 0.8%   1.5%  56.6KiB lar
+ 0.7%   1.4%  51.6KiB hyper_util
+ 0.5%   1.1%  39.9KiB lar_automation
+ 0.5%   1.0%  38.3KiB lar_core
+ 0.5%   1.0%  38.1KiB hyper
+ 0.5%   1.0%  37.8KiB url
+ 0.5%   1.0%  37.7KiB webpki
+ 0.5%   1.0%  37.4KiB jiff_core
+ 0.4%   0.9%  33.4KiB http
+ 0.4%   0.9%  32.1KiB serde_json
+ 3.5%   7.0% 261.9KiB And 61 more crates. Use -n N to show more.
+49.9% 100.0%   3.6MiB .text section size, the file size is 7.3MiB
+
+Note: numbers above are a result of guesswork. They are not 100% correct and never will be.

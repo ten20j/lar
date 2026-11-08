@@ -21,7 +21,7 @@ pub fn run(args: &crate::StartupArgs) -> Result<()> {
         target: args.target.clone(),
         profile: args.profile.clone(),
         features: args.features.clone(),
-        no_default_features: false,
+        no_default_features: args.no_default_features,
     };
     let bin = sample::build_lar(&ws, &spec)?;
     let _lock = sample::measure_lock(&ws)?;
