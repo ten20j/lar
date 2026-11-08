@@ -51,7 +51,6 @@ jobs:
         with:
           command: check
 
-  # Expected to fail until card J replaces the `cargo xtask cross` stub.
   cross:
     strategy:
       fail-fast: false
@@ -62,8 +61,6 @@ jobs:
           - armv7-unknown-linux-gnueabihf.2.36
           - x86_64-unknown-linux-musl
     runs-on: ubuntu-latest
-    env:
-      XTASK_RESULTS_DIR: ${{ runner.temp }}/results
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -75,7 +72,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
-      - run: mkdir -p "$XTASK_RESULTS_DIR"
+      # The `runner` context isn't available in job-level env, so set the results dir here.
+      - name: Results directory
+        run: |
+          echo "XTASK_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/results"
       # Linux builds use the bundled Mozilla roots: the platform verifier fails at startup on a
       # system with no CA bundle (card T, experiment X3). `cross` records the size itself.
       - name: Cross-build and measure size
@@ -86,17 +87,18 @@ jobs:
           path: ${{ runner.temp }}/results/*.json
           if-no-files-found: error
 
-  # Expected to fail until card W adds dev/ci-config.
   footprint:
     runs-on: ubuntu-latest
-    env:
-      XTASK_RESULTS_DIR: ${{ runner.temp }}/results
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: mkdir -p "$XTASK_RESULTS_DIR"
+      # The `runner` context isn't available in job-level env, so set the results dir here.
+      - name: Results directory
+        run: |
+          echo "XTASK_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/results"
       - name: Start mock-ntfy
         run: |
           cargo build --release -p mock-ntfy
