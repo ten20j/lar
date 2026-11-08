@@ -1,22 +1,13 @@
 //! The Home Connect client against the mock cloud (card HA).
-//!
-//! The crate's modules are private and card HA does not own `lib.rs`, so this test compiles the
-//! three source files into the test crate directly.
-
-#[path = "../src/api.rs"]
-mod api;
-#[path = "../src/keys.rs"]
-mod keys;
-#[path = "../src/sse.rs"]
-mod sse;
 
 use std::time::Duration;
 
-use api::{DevicePoll, HcApi, Secret};
+use crate::api::{self, DevicePoll, HcApi, Secret};
+use crate::keys;
+use crate::sse::{SseEvent, SseParser};
 use lar_plugin_api::testing::test_http_client;
 use mock_cloud::MockCloud;
 use serde_json::json;
-use sse::{SseEvent, SseParser};
 
 const CLIENT: &str = "client-id";
 const SECRET: &str = "client-secret";
