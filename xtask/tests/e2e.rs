@@ -38,7 +38,6 @@ fn only_json(dir: &std::path::Path, kind: &str) -> serde_json::Value {
 }
 
 #[test]
-#[ignore = "until card W1"]
 fn idle_against_lar() {
     let dir = tempfile::tempdir().unwrap();
     let config = minimal_config();
@@ -73,7 +72,6 @@ fn idle_against_lar() {
 }
 
 #[test]
-#[ignore = "until card W1"]
 fn startup_against_lar() {
     let dir = tempfile::tempdir().unwrap();
     let config = minimal_config();

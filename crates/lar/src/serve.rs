@@ -1,11 +1,12 @@
 //! `lar serve` and `lar check`: wires config, store, plugins, the runner and the API.
 //!
-//! F0b moved Phase 0's code here and made it compile against the Phase 1 signatures. Card W1
-//! finishes it: the `api-token` file, the monitor, `--log-file`, per-plugin setup in `check`.
-//! Until cards R and C1 land, the runner and the loader are stubs, so this cannot run yet.
+//! Startup order: validate the config (including each plugin's offline setup), open the store,
+//! write the API token file, start plugins, the runner and the monitor, serve the API, print READY.
+//! Shutdown runs in reverse: monitor, runner, plugins, API, store; the token file goes last.
 
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,13 +15,15 @@ use anyhow::Context;
 use lar_api::ApiState;
 use lar_api::auth::Auth;
 use lar_automation::trigger::Location;
-use lar_automation::{Runner, RunnerDeps};
+use lar_automation::{MonitorDeps, Runner, RunnerDeps};
 use lar_config::Config;
+use lar_config::model::{Step, StepKind};
 use lar_core::http::{HttpOptions, Roots};
 use lar_core::{
     ActionDispatcher, Bus, Kv, KvError, StateMachine, StateReader, Supervisor, SupervisorDeps,
     SystemClock,
 };
+use lar_platform::logfile::LogFile;
 use lar_plugin_api::{BoxFuture, Event, State};
 use lar_store::{Backend, Store, StoreHandle};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -33,6 +36,9 @@ use crate::plugins::new_plugin;
 /// The whole shutdown, from signal to exit, must fit in this (plan section 5.8).
 const SHUTDOWN_BUDGET: Duration = Duration::from_secs(5);
 
+/// The log file rotates to `<path>.1` at this size.
+const LOG_FILE_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
 /// The home's position, if `lar.yaml` gives latitude and longitude.
 fn location(config: &Config) -> Option<Location> {
     Some(Location {
@@ -42,8 +48,110 @@ fn location(config: &Config) -> Option<Location> {
     })
 }
 
+/// Appends the action of every call step, however deeply nested.
+fn call_actions<'a>(steps: &'a [Step], out: &mut Vec<&'a str>) {
+    for step in steps {
+        match &step.kind {
+            StepKind::Call { action, .. } => out.push(action),
+            StepKind::Repeat { sequence, .. } => call_actions(sequence, out),
+            StepKind::If { then, else_, .. } => {
+                call_actions(then, out);
+                call_actions(else_, out);
+            }
+            StepKind::Parallel(branches) => {
+                for b in branches {
+                    call_actions(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Runs every configured plugin's `setup` offline. Returns the problems, and the actions the
+/// plugins declare (`None` if any setup failed, since then the list is incomplete).
+fn plugin_problems(config: &Config) -> (Vec<String>, Option<BTreeSet<String>>) {
+    let mut problems = Vec::new();
+    let mut actions = BTreeSet::new();
+    let mut complete = true;
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => return (vec![format!("cannot start runtime: {e}")], None),
+    };
+    lar_core::http::install_crypto_provider();
+    for (domain, cfg) in &config.plugins {
+        let Some(plugin) = new_plugin(domain) else {
+            complete = false; // already reported as unknown
+            continue;
+        };
+        match rt.block_on(Supervisor::validate(plugin, cfg)) {
+            Ok(setup) => {
+                actions.extend(
+                    setup
+                        .actions
+                        .iter()
+                        .map(|a| format!("{}.{}", a.domain, a.name)),
+                );
+            }
+            Err(e) => {
+                complete = false;
+                let path = cfg.path.display().to_string();
+                // Parse errors already carry `path:line:col`.
+                if e.contains(&path) {
+                    problems.push(e);
+                } else {
+                    problems.push(format!("{path}: {e}"));
+                }
+            }
+        }
+    }
+    (problems, complete.then_some(actions))
+}
+
+/// Call steps whose action no plugin declares and that isn't a script.
+fn unknown_actions(config: &Config, known: &BTreeSet<String>) -> Vec<String> {
+    let scripts: BTreeSet<String> = config
+        .scripts
+        .iter()
+        .map(|s| format!("script.{}", s.id))
+        .collect();
+    let mut out = Vec::new();
+    let files = config
+        .automations
+        .iter()
+        .map(|a| {
+            (
+                config
+                    .dir
+                    .join("automations")
+                    .join(format!("{}.yaml", a.id)),
+                &a.actions,
+            )
+        })
+        .chain(config.scripts.iter().map(|s| {
+            (
+                config.dir.join("scripts").join(format!("{}.yaml", s.id)),
+                &s.sequence,
+            )
+        }));
+    for (path, steps) in files {
+        let mut calls = Vec::new();
+        call_actions(steps, &mut calls);
+        for action in calls {
+            if !known.contains(action) && !scripts.contains(action) {
+                out.push(format!("{}: unknown action {action}", path.display()));
+            }
+        }
+    }
+    out
+}
+
 /// Every problem in an already-parsed config that the loader can't see: unknown plugin domains,
-/// a bad time zone and automation errors. Returned as ready-to-print lines.
+/// a bad time zone, plugin setup errors, automation errors and unknown actions. Returned as
+/// ready-to-print lines.
 fn semantic_problems(config: &Config) -> Vec<String> {
     let mut out = Vec::new();
     for (domain, plugin) in &config.plugins {
@@ -68,6 +176,11 @@ fn semantic_problems(config: &Config) -> Vec<String> {
                 .into_iter()
                 .map(|p| format!("{}: {p}", prefix.display())),
         );
+    }
+    let (problems, known) = plugin_problems(config);
+    out.extend(problems);
+    if let Some(known) = known {
+        out.extend(unknown_actions(config, &known));
     }
     out
 }
@@ -104,23 +217,43 @@ fn backend() -> Backend {
     return Backend::Redb;
 }
 
-/// Logs to stderr. Card W1 adds the `--log-file` tee.
-fn init_logging(_log_file: Option<&Path>) {
+/// Logs to stderr, and to `log_file` too when given (rotated at 10 MB).
+fn init_logging(log_file: Option<&Path>) {
     use tracing_subscriber::filter::{LevelFilter, Targets};
     use tracing_subscriber::prelude::*;
 
     let spec = std::env::var("LAR_LOG").unwrap_or_else(|_| "info".to_owned());
-    let (targets, bad) = match spec.parse::<Targets>() {
-        Ok(t) => (t, false),
-        Err(_) => (Targets::new().with_default(LevelFilter::INFO), true),
+    let bad = spec.parse::<Targets>().is_err();
+    let filter = || {
+        spec.parse::<Targets>()
+            .unwrap_or_else(|_| Targets::new().with_default(LevelFilter::INFO))
     };
-    let layer = tracing_subscriber::fmt::layer()
+    let stderr = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         .with_ansi(false)
-        .with_filter(targets);
-    tracing_subscriber::registry().with(layer).init();
+        .with_filter(filter());
+    let mut file_error = None;
+    let file = log_file.and_then(|path| match LogFile::open(path, LOG_FILE_MAX_BYTES) {
+        Ok(f) => Some(
+            tracing_subscriber::fmt::layer()
+                .with_writer(f)
+                .with_ansi(false)
+                .with_filter(filter()),
+        ),
+        Err(e) => {
+            file_error = Some(format!("cannot open the log file {}: {e}", path.display()));
+            None
+        }
+    });
+    tracing_subscriber::registry()
+        .with(stderr)
+        .with(file)
+        .init();
     if bad {
         warn!("LAR_LOG={spec:?} is not a valid filter; using info");
+    }
+    if let Some(e) = file_error {
+        warn!("{e}; logging to stderr only");
     }
 }
 
@@ -176,6 +309,14 @@ pub fn serve(
         Err(e) => return fail(format!("{}: {e:#}", store_path.display())),
     };
 
+    // Written here, before the runtime exists, because it is file I/O. The guard deletes it when
+    // `serve` returns, on every path.
+    let token = Auth::generate_token();
+    let _token_file = match TokenFile::write(&config.dir, &token) {
+        Ok(t) => t,
+        Err(e) => return fail(format!("cannot write the API token file: {e}")),
+    };
+
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -183,12 +324,48 @@ pub fn serve(
         Ok(rt) => rt,
         Err(e) => return fail(format!("cannot start runtime: {e}")),
     };
-    match rt.block_on(run(config, tz, store, saved, exit_when_ready, started)) {
+    let run = run(config, tz, store, saved, token, exit_when_ready, started);
+    match rt.block_on(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             error!("{e:#}");
             fail(format!("{e:#}"))
         }
+    }
+}
+
+/// `<config>/api-token`, deleted on drop.
+struct TokenFile(PathBuf);
+
+impl TokenFile {
+    /// Writes the token with mode 0600 to a temporary file and renames it into place, so the
+    /// real file never exists with other permissions or partial content.
+    fn write(dir: &Path, token: &str) -> std::io::Result<TokenFile> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = dir.join("api-token");
+        let tmp = dir.join("api-token.tmp");
+        // A stale temp file from a crash would keep its old mode.
+        let _ = std::fs::remove_file(&tmp);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        let result = file
+            .write_all(token.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        if let Err(e) = result {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        Ok(TokenFile(path))
+    }
+}
+
+impl Drop for TokenFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -203,6 +380,7 @@ async fn run(
     tz: jiff::tz::TimeZone,
     store: Box<dyn Store>,
     saved: Vec<State>,
+    token: String,
     exit_when_ready: bool,
     started: Instant,
 ) -> anyhow::Result<()> {
@@ -252,10 +430,10 @@ async fn run(
         config.automations.clone(),
         config.scripts.clone(),
         RunnerDeps {
-            clock,
-            tz,
+            clock: clock.clone(),
+            tz: tz.clone(),
             states: Arc::clone(&states) as Arc<dyn StateReader>,
-            bus,
+            bus: bus.clone(),
             dispatcher: Arc::clone(&registry) as Arc<dyn ActionDispatcher>,
             kv: Arc::clone(&kv),
             location: location(&config),
@@ -267,10 +445,26 @@ async fn run(
     .await
     .map_err(|problems| anyhow::anyhow!(problems.join("\n")));
 
+    // The monitor alerts through the plugins, so it starts once they and the runner are up.
+    let monitor = match (&runner, &config.lar.monitor) {
+        (Ok(_), Some(cfg)) => Some(lar_automation::monitor::spawn(
+            cfg.clone(),
+            MonitorDeps {
+                bus,
+                dispatcher: Arc::clone(&registry) as Arc<dyn ActionDispatcher>,
+                clock,
+                tz,
+                cancel: cancel.clone(),
+            },
+        )),
+        _ => None,
+    };
+
+    // The API outlives the runner and the plugins, so it has its own token.
+    let api_cancel = CancellationToken::new();
     let api = match &runner {
         Ok(runner) => {
-            // Card W1: write this token to `<config>/api-token` (mode 0600) and start the monitor.
-            let auth = Auth::new(Arc::clone(&kv), Auth::generate_token());
+            let auth = Auth::new(Arc::clone(&kv), token);
             let hub = LarHub::new(LarHubDeps {
                 states: Arc::clone(&states) as Arc<dyn StateReader>,
                 supervisor: Arc::clone(&supervisor),
@@ -282,7 +476,7 @@ async fn run(
                 hub: Arc::new(hub),
                 auth,
             });
-            lar_api::serve(config.lar.api.listen, router, cancel.clone())
+            lar_api::serve(config.lar.api.listen, router, api_cancel.clone())
                 .await
                 .map_err(anyhow::Error::from)
                 .with_context(|| format!("cannot start the API on {}", config.lar.api.listen))
@@ -304,16 +498,20 @@ async fn run(
         }
     }
 
-    // Order matters: timers first (no new actions), then plugins, then the API, and the store
-    // last so it sees every change the others made on the way down.
+    // Order matters: the monitor and timers first (no new actions or alerts), then plugins, then
+    // the API, and the store last so it sees every change the others made on the way down.
     cancel.cancel();
     let deadline = tokio::time::Instant::now() + SHUTDOWN_BUDGET;
     let mut api_error = None;
     let steps = async {
+        if let Some(monitor) = monitor {
+            drop(monitor.await); // a panicked monitor has nothing more to say
+        }
         if let Ok(runner) = &runner {
             runner.shutdown().await;
         }
         supervisor.shutdown().await;
+        api_cancel.cancel();
         match api {
             Ok(server) => server.wait().await,
             Err(e) => api_error = Some(e),
