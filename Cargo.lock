@@ -860,6 +860,7 @@ dependencies = [
  "lar-plugin-api",
  "reqwest",
  "rustls",
+ "schemars",
  "serde_json",
  "thiserror",
  "tokio",

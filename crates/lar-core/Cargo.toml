@@ -25,6 +25,7 @@ webpki-roots = { workspace = true, optional = true }
 
 [dev-dependencies]
 lar-plugin-api = { workspace = true, features = ["testing"] }
+schemars.workspace = true   # test plugins implement Integration::config_schema
 tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 
 [lints]
