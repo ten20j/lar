@@ -948,6 +948,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "jiff",
+ "lar-config",
  "lar-mqtt",
  "lar-plugin-api",
  "mock-dyson",

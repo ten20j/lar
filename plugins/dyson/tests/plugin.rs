@@ -644,26 +644,18 @@ async fn no_credential_appears_in_logs_errors_or_debug_output() {
     rig.stop().await;
 }
 
-/// Read-only check against Jim's real Dysons. `LAR_DYSON_LIVE_CONFIG` is the path of a plugin
-/// file with real credentials in it. It sends only state requests, never a STATE-SET.
+/// Read-only check against Jim's real Dysons. `LAR_DYSON_LIVE_CONFIG` is a Lar config directory;
+/// `plugins/dyson.yaml` is loaded from it with `secrets.yaml` applied. It sends only state
+/// requests, never a STATE-SET.
 #[tokio::test]
 #[ignore = "talks to the real Dysons"]
 async fn dyson_live() {
-    let path = std::env::var("LAR_DYSON_LIVE_CONFIG").unwrap();
-    let text = std::fs::read_to_string(&path).unwrap();
+    let dir = std::env::var("LAR_DYSON_LIVE_CONFIG").unwrap();
+    let config = lar_config::load_plugin(std::path::Path::new(&dir), "dyson")
+        .unwrap_or_else(|e| panic!("loading plugins/dyson.yaml: {e}"));
     let (ctx, backend, cancel) = fake_ctx("dyson");
     let mut plugin = Dyson::default();
-    plugin
-        .setup(
-            &ctx,
-            &PluginConfig {
-                path: path.into(),
-                text,
-                redact: vec![],
-            },
-        )
-        .await
-        .unwrap();
+    plugin.setup(&ctx, &config).await.unwrap();
     let plugin = Arc::new(plugin);
     let run = {
         let (plugin, ctx) = (plugin.clone(), ctx.clone());

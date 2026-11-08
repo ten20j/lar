@@ -149,3 +149,24 @@ axum (67.8) is also new. lar_config grew 63 % (the automation, script and condit
 **`budgets.toml` is unchanged.** Its baseline is the CI workload (`dev/ci-config` against the mocks), which a ratchet can rerun. This live number can't be rerun in CI, so it's recorded here only.
 
 **As a service:** `lar service install` (launchd agent `dev.lar.hub`, binary copied to `~/.local/bin/lar`) came up healthy. After `kill -9`, launchd restarted it within a few seconds, and Home Connect was back and had found the dishwasher about 1 s later.
+
+## Phase 2: the Dyson plugin and `lar-mqtt`
+
+*Measured 2026-11-08 on the same Mac mini, `release` profile, default features, shared machine (other agents were building and measuring in turns, so the startup tail is noisy). Raw results: [`results/phase2/`](results/phase2/). The idle run used `dev/ci-config` (a copy with the API on 127.0.0.1:18124, because Jim's live service holds 8124) against local `mock-ntfy`, `mock-cloud` and a `mock-dyson` with two devices; both Dysons were connected for the whole run.*
+
+| Metric | Phase 2 | Phase 1 | §3 target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **5.82 MB** (5,822,784 B) | 5.56 MB | ≤ 15 MB | Under (+266 KB, +4.8 %) |
+| Idle RSS p50 / max / last (10 min) | **5.36 / 9.85 / 5.62 MB** | 4.64 / 6.32 / 5.01 MB | ≤ 20 MB | Under (+0.72 MB at p50) |
+| Physical footprint | 3.82 MB | 3.41 MB | n/a | |
+| Idle CPU | **0.007 %** of one core | 0.003 % | < 0.5 % | Under |
+| Threads | 2 | 2 | n/a | |
+| Wakeups | 0.0 per min | 0.0 per min | n/a | |
+| Startup to READY p50 / p95 (20 runs) | **12 ms / 144 ms** | 8 ms / 12 ms | < 1 s | Far under; the p95 is one slow run on a busy machine |
+| Graceful shutdown | 89 ms | 11 ms | n/a | |
+
+The binary grew 4.8 %, above the ratchet's 3 %, so `budgets.toml`'s `aarch64-apple-darwin` baseline is updated in this PR (5,822,784 B and 5,357,568 B). The Linux baselines are unchanged until CI's footprint job (which now also starts `mock-dyson`) reports.
+
+**Code size** (`cargo bloat --profile bloat --crates`, `.text`): `lar_plugin_dyson` 101.5 KiB (96.0 KiB in the size run) and `lar_mqtt` 24.3 KiB, about 126 KiB together, or 3.2 % of the 3.9 MiB `.text`. Most of the +266 KB binary growth is these two crates plus the Dyson entity, config and schema code.
+
+**`rumqttc` comparison: not done.** The plan's scratch-crate build needs network access and a large build on a shared 8 GB machine, so it was skipped. For scale, D15 expected `rumqttc` to add `flume`, `log`, `fixedbitset` and `tokio-stream` on top of its own code; `lar-mqtt` costs 24 KiB and no new crates.

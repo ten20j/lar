@@ -1,0 +1,45 @@
+id: wakeup
+alias: Wakeup
+description: Turn both Dyson heaters off in the morning. Ported from HA's "Wakeup" (phase-2-plan.md section 5.8).
+triggers:
+  - trigger: time
+    at: "06:45:00"
+actions:
+  # Fresh state first. A failure only leaves the confirm step below less to go on.
+  - action: dyson.refresh
+    continue_on_error: true
+  - repeat:
+      sequence:
+        - action: climate.set_hvac_mode
+          target:
+            entity_id:
+              - climate.evelyn_s_room
+              - climate.office
+          data:
+            hvac_mode: "off"
+          continue_on_error: true
+        # D18: "off" or "cool" confirms it; "unavailable" doesn't.
+        - wait_template: >-
+            {{ states('climate.evelyn_s_room') in ['off', 'cool']
+               and states('climate.office') in ['off', 'cool'] }}
+          timeout: "00:00:30"
+      until: >-
+        {{ (states('climate.evelyn_s_room') in ['off', 'cool']
+            and states('climate.office') in ['off', 'cool'])
+           or repeat.index >= 3 }}
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not (states('climate.evelyn_s_room') in ['off', 'cool']
+                  and states('climate.office') in ['off', 'cool']) }}
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "🔥 Heater still on"
+          message: >-
+            Wakeup couldn't turn the heaters off. Evelyn's room: {{ states('climate.evelyn_s_room') }},
+            office: {{ states('climate.office') }}.
+          priority: 4
+          tags: [warning]
+mode: single

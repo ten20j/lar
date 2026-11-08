@@ -60,20 +60,9 @@ fn lar(dir: &Path, args: &[&str], stdin: &str) -> Out {
     }
 }
 
-/// Stands in for `lar check` on the plugin file: `lar check` runs the plugin's `setup`, which is
-/// card DC's and not merged yet. This loads the file with its secrets and applies the plugin's validation.
+/// The real `lar check` against the temporary config directory.
 fn check(dir: &Path) -> Out {
-    let result = lar_config::load_plugin(dir, "dyson")
-        .map_err(|e| e.to_string())
-        .and_then(|c| {
-            let mut cfg: lar_plugin_dyson::DysonConfig = c.parse().map_err(|e| e.to_string())?;
-            lar_plugin_dyson::validate(&mut cfg).map_err(|e| e.to_string())
-        });
-    Out {
-        code: i32::from(result.is_err()),
-        stdout: String::new(),
-        stderr: result.err().unwrap_or_default(),
-    }
+    lar(dir, &["check"], "")
 }
 
 fn config_dir() -> tempfile::TempDir {

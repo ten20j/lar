@@ -1,0 +1,15 @@
+# Fake credentials for CI, pointed at `mock-dyson` (started by the footprint job).
+temperature_unit: fahrenheit
+devices:
+  - name: "Evelyn's Room"
+    serial: "AB1-US-ABC1234A"
+    credential: ci-evelyn-credential
+    product_type: "455"
+    host: "127.0.0.1"
+    port: 18831
+  - name: "Office"
+    serial: "CD2-US-DEF5678B"
+    credential: ci-office-credential
+    product_type: "455"
+    host: "127.0.0.1"
+    port: 18832

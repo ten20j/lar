@@ -1,7 +1,7 @@
 //! The Phase 1 go-live config (`dev/live-config`: Home Connect only, alerts through ntfy) tested
 //! as shipped: the secrets-free copy of production, with a fake `secrets.yaml`.
 //!
-//! The end-to-end test differs from production only in where the clouds are (in-process mocks),
+//! The end-to-end test differs from production only in where the clouds and Dysons are (in-process mocks),
 //! the two long waits (`00:02:00` becomes 4 s) and `report_every_run_until` (far future, so the
 //! test does not break after the first week).
 
@@ -40,6 +40,37 @@ fn copy_dir(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+const EVELYN_SERIAL: &str = "AB1-US-ABC1234A";
+const OFFICE_SERIAL: &str = "CD2-US-DEF5678B";
+const EVELYN_CREDENTIAL: &str = "live-evelyn-credential";
+const OFFICE_CREDENTIAL: &str = "live-office-credential";
+
+/// The fake `secrets.yaml` text, with the given Home Connect secret and ntfy topic.
+fn fake_secrets(client_id: &str, secret_byte: &str, topic: &str) -> String {
+    format!(
+        "home_connect_client_id: {client_id}\nhome_connect_client_secret: {}\nntfy_topic: {topic}\n\
+         dyson_evelyn_s_room_credential: {EVELYN_CREDENTIAL}\ndyson_office_credential: {OFFICE_CREDENTIAL}\n",
+        secret_byte.repeat(32)
+    )
+}
+
+/// Points the copied `plugins/dyson.yaml` at two loopback ports instead of the documentation addresses.
+fn point_dyson_at(dir: &Path, evelyn_port: u16, office_port: u16) {
+    let path = dir.join("plugins/dyson.yaml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text
+        .replace(
+            "host: \"192.0.2.10\"",
+            &format!("host: \"127.0.0.1\"\n    port: {evelyn_port}"),
+        )
+        .replace(
+            "host: \"192.0.2.11\"",
+            &format!("host: \"127.0.0.1\"\n    port: {office_port}"),
+        );
+    assert!(!text.contains("192.0.2."), "{text}");
+    write(&path, &text);
 }
 
 /// A temp copy of `dev/live-config`.
@@ -189,10 +220,7 @@ fn live_config_passes_lar_check() {
     // The real client secret is 64 hex characters.
     write(
         &dir.path().join("secrets.yaml"),
-        &format!(
-            "home_connect_client_id: check-client\nhome_connect_client_secret: {}\nntfy_topic: lar-check-topic\n",
-            "ab".repeat(32)
-        ),
+        &fake_secrets("check-client", "ab", "lar-check-topic"),
     );
     let (code, stdout, stderr) = lar_cli(dir.path(), &["check"]);
     assert_eq!(code, Some(0), "lar check: {stdout}{stderr}");
@@ -217,16 +245,33 @@ fn live_midnight_tasks_through_the_real_binary() {
         .block_on(mock_ntfy::MockNtfy::start_local(Duration::from_secs(1)))
         .unwrap();
 
+    // The two Dysons are never touched (the test runs no wakeup), but must connect quietly.
+    let spec = |serial: &str, credential: &str| mock_dyson::DeviceSpec {
+        serial: serial.into(),
+        credential: credential.into(),
+        product_type: "455".into(),
+    };
+    let evelyn = rt
+        .block_on(mock_dyson::start(
+            "127.0.0.1:0".parse().unwrap(),
+            spec(EVELYN_SERIAL, EVELYN_CREDENTIAL),
+        ))
+        .unwrap();
+    let office = rt
+        .block_on(mock_dyson::start(
+            "127.0.0.1:0".parse().unwrap(),
+            spec(OFFICE_SERIAL, OFFICE_CREDENTIAL),
+        ))
+        .unwrap();
+
     let port = free_port();
     let dir = live_copy();
     let d = dir.path();
     write(
         &d.join("secrets.yaml"),
-        &format!(
-            "home_connect_client_id: e2e-client\nhome_connect_client_secret: {}\nntfy_topic: lar-e2e-live\n",
-            "cd".repeat(32)
-        ),
+        &fake_secrets("e2e-client", "cd", "lar-e2e-live"),
     );
+    point_dyson_at(d, evelyn.addr.port(), office.addr.port());
     let edit = |rel: &str, f: &dyn Fn(String) -> String| {
         let text = std::fs::read_to_string(d.join(rel)).unwrap();
         write(&d.join(rel), &f(text));
