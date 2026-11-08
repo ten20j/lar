@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "startup",
+  "git": {
+    "rev": "fed0c60",
+    "dirty": true
+  },
+  "date": "2026-11-08T04:15:07Z",
+  "host": {
+    "name": "jimMini",
+    "os": "macOS 26.1",
+    "arch": "aarch64",
+    "model": null,
+    "mem_bytes": null
+  },
+  "build": {
+    "target": "aarch64-apple-darwin",
+    "profile": "release-oz",
+    "features": [
+      "ntfy",
+      "store-sqlite"
+    ],
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "startup": {
+    "runs": 20,
+    "ready_ms_p50": 5.0,
+    "ready_ms_p95": 21.0,
+    "wall_ms_p50": 13.201667
+  }
+}
