@@ -995,21 +995,22 @@ Each X agent owns only its findings file, plus new files it creates (for example
 
 ## 12. Exit checklist
 
-*Status 2026-11-08: Phase 0 is done on the Mac. Two items wait on things that don't exist yet: the GitHub repo, which CI needs, and a Linux host or Pi.*
+*Status 2026-11-08: Phase 0 is done. CI is live on `ten20j/lar` (private). What's left needs hardware: an ARM Linux host or a Pi.*
 
-- [x] Every wave merged. `cargo test --workspace --all-features` passes on macOS (158 tests), with clippy and `cargo deny` clean. **Linux in CI is deferred** until the GitHub repo exists (Jim: "Later").
+- [x] Every wave merged. `cargo test --workspace --all-features` passes on macOS and Linux in CI ([run 42475307009](https://github.com/ten20j/lar/actions/runs/42475307009)), with clippy, `cargo deny` and all four cross builds green.
 - [x] `bench/BASELINE.md` committed. The README link waits for the repo to go public.
 - [x] Each of Q1–Q9 (§1.1) has an answer recorded: Q1 in main plan §3 and `BASELINE.md`, Q2–Q9 in `BASELINE.md`'s decision table.
 - [x] Main plan §3 budgets confirmed, with numbers: all unchanged, measured column added.
 - [x] The 6-hour soak (crossing midnight) passed on the Mac: RSS fell from a 10.1 MB peak to 6.7 MB, and the tick fired once at 00:00:00. The Pi soak is skipped: there is no Pi. Not proven: plugin restarts (stderr wasn't kept) and phone delivery: Jim got no notification even though ntfy.sh stored the message, probably because the phone wasn't subscribed to the topic.
 - [x] Main plan §3's "measured after 24 h of uptime" is reworded to match the 6 h soak; longer-run behaviour is watched during Phase 1's first week.
-- [ ] CI proven to fail an over-budget PR. **Deferred** until the GitHub repo exists. Locally, `cargo xtask budgets` passes on the wave 5 results and its unit tests cover the failure cases. Fill `[baseline."x86_64-unknown-linux-gnu"]` from CI's first run.
+- [x] CI proven to fail an over-budget PR: the throwaway [ten20j/lar#1](https://github.com/ten20j/lar/pull/1) pulled in the full `regex` engine, and the `footprint` job failed both ratchets: binary 6.88 MB against a 5.88 MB limit, and idle RSS 8.61 MB against 7.89 MB. Closed unmerged. Baselines come from CI's first run.
 - [x] The main plan says the "runs on a Pi Zero 2 W" claim (§3) is still untested.
 
 **Carried into Phase 1:**
 - Make `xtask idle` keep every sample (CSV) and `lar`'s stderr, so a soak can show the RSS curve and prove there were no restarts.
 - Find out why macOS wakeups read 0 in one run and 624 per min in another.
-- Run on Linux (any host), then a Pi, and test durability through a real power cut.
+- Run on ARM Linux, then a Pi, and test durability through a real power cut.
+- Bump `actions/checkout` and `actions/upload-artifact` past v4 (GitHub warns they target the deprecated Node 20).
 
 ---
 
