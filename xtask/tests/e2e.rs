@@ -1,6 +1,23 @@
-//! End-to-end: run the real `xtask` binary against the stub `lar`, with results in a temp dir.
+//! End-to-end: run the real `xtask` binary against the real `lar`, with a minimal config and
+//! results in temp dirs.
 
 use std::process::Command;
+
+/// A config dir with only `lar.yaml` (no plugins, no automations) on a free loopback port.
+fn minimal_config() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    std::fs::write(
+        dir.path().join("lar.yaml"),
+        format!("time_zone: America/Los_Angeles\napi:\n  listen: 127.0.0.1:{port}\n"),
+    )
+    .unwrap();
+    dir
+}
 
 fn xtask(results: &std::path::Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -21,14 +38,15 @@ fn only_json(dir: &std::path::Path, kind: &str) -> serde_json::Value {
 }
 
 #[test]
-fn idle_against_the_stub() {
+fn idle_against_lar() {
     let dir = tempfile::tempdir().unwrap();
+    let config = minimal_config();
     let out = xtask(
         dir.path(),
         &[
             "idle",
             "--config",
-            ".",
+            config.path().to_str().unwrap(),
             "--duration",
             "5s",
             "--warmup",
@@ -54,14 +72,15 @@ fn idle_against_the_stub() {
 }
 
 #[test]
-fn startup_against_the_stub() {
+fn startup_against_lar() {
     let dir = tempfile::tempdir().unwrap();
+    let config = minimal_config();
     let out = xtask(
         dir.path(),
         &[
             "startup",
             "--config",
-            ".",
+            config.path().to_str().unwrap(),
             "--runs",
             "3",
             "--profile",

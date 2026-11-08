@@ -164,8 +164,8 @@ fn publish_restore_and_check() {
     assert_eq!(first, message);
     lar.terminate();
 
-    // Second run: the sensor is there at READY, restored from the store. The trigger moves
-    // far away so a catch-up run cannot publish again.
+    // Second run: the sensor is there at READY, restored from the store. The trigger moves far
+    // away so this step never races a tick, whatever time the test runs.
     write_automation(dir.path(), "04:00:00");
     let lar = Lar::start(dir.path());
     lar.wait_ready();

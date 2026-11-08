@@ -108,8 +108,16 @@ fn wait_for_ready(stdout: std::process::ChildStdout) -> Result<()> {
             }
         }
     });
-    rx.recv_timeout(READY_TIMEOUT)
-        .map_err(|_| anyhow::anyhow!("lar did not print READY within {READY_TIMEOUT:?}"))
+    // The reader thread drops `tx` when stdout closes, so a `lar` that exits early (for
+    // example on a config error) is reported at once instead of after the timeout.
+    rx.recv_timeout(READY_TIMEOUT).map_err(|e| match e {
+        mpsc::RecvTimeoutError::Timeout => {
+            anyhow::anyhow!("lar did not print READY within {READY_TIMEOUT:?}")
+        }
+        mpsc::RecvTimeoutError::Disconnected => {
+            anyhow::anyhow!("lar exited before printing READY (see its stderr above)")
+        }
+    })
 }
 
 /// Sends SIGTERM and returns how many milliseconds the process took to exit.
