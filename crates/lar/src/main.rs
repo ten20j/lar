@@ -69,7 +69,7 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
-    /// Set the web UI password, read as one line from stdin.
+    /// Set the web UI password, read as one line from stdin (what you type is visible).
     Password {
         #[command(flatten)]
         client: ClientArgs,
