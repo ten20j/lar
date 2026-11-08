@@ -1,0 +1,11 @@
+time_zone: America/Los_Angeles
+api:
+  listen: 127.0.0.1:8124
+
+# Phase 1 go-live (phase-1-plan.md section 11), Home Connect only: alerts go to ntfy.
+# ntfy priorities: 4 = high (failures), 2 = low (the first week's after-run reports).
+monitor:
+  notify: notify.ntfy
+  data: {priority: 4, tags: [warning]}
+  report_data: {priority: 2, tags: [white_check_mark]}
+  report_every_run_until: 2026-11-15

@@ -1,0 +1,29 @@
+id: midnight_tasks
+alias: Midnight tasks
+description: Start the dishwasher. Ported from HA's "Midnight tasks" on 2026-11-08; Phase 1 goes live with Home Connect only, so the dryer stays in HA.
+triggers:
+  - trigger: time
+    at: "00:00:00"
+conditions:
+  - condition: state
+    entity_id: binary_sensor.adult_is_home
+    state: "on"
+    enabled: false
+actions:
+  - action: script.run_dishwasher
+    continue_on_error: true
+  - wait_template: "{{ is_state('sensor.dishwasher_operation_state', 'run') }}"
+    timeout: "00:02:00"
+    continue_on_timeout: true
+  - if:
+      - condition: template
+        value_template: "{{ not wait.completed }}"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "🧼 Dishwasher Error 🫧"
+          message: "Midnight dishwasher start failed. ⚠️ Please check for an open door or authentication issues."
+          priority: 4
+          tags: [warning]
+mode: single

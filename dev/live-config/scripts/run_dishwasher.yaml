@@ -1,0 +1,37 @@
+alias: Run dishwasher
+sequence:
+  # Fresh state from the cloud (replaces HA's reload hack). On failure the entities go unavailable.
+  - action: home_connect.refresh
+  - if:
+      - condition: state
+        entity_id: sensor.dishwasher_operation_state
+        state: run
+    then:
+      - stop: Dishwasher is already running
+  - repeat:
+      sequence:
+        - action: switch.turn_on
+          target:
+            entity_id: switch.dishwasher_power
+          continue_on_error: true
+        - wait_template: "{{ is_state('switch.dishwasher_power', 'on') }}"
+          timeout: "00:00:30"
+        - if:
+            - condition: state
+              entity_id: sensor.dishwasher_operation_state
+              state: pause
+          then:
+            - action: button.press
+              target:
+                entity_id: button.dishwasher_resume_program
+              continue_on_error: true
+          else:
+            - action: select.select_option
+              target:
+                entity_id: select.dishwasher_active_program
+              data:
+                option: dishcare_dishwasher_program_auto_2
+              continue_on_error: true
+        - wait_template: "{{ is_state('sensor.dishwasher_operation_state', 'run') }}"
+          timeout: "00:00:30"
+      until: "{{ is_state('sensor.dishwasher_operation_state', 'run') or repeat.index >= 3 }}"

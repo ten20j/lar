@@ -1,0 +1,5 @@
+# Alerts for the monitor and the midnight tasks (Phase 1 go-live, 2026-11-08).
+# Publish only: Lar doesn't need to read the topic, so no stream is kept open.
+server: https://ntfy.sh
+topic: !secret ntfy_topic
+subscribe: false
