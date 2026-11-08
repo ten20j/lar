@@ -1,0 +1,2 @@
+server: https://ntfy.sh
+topic: !secret ntfy_topic

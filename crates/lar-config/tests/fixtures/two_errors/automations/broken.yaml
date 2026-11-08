@@ -1,0 +1,6 @@
+id: broken
+triggers:
+  - trigger: time
+    at: "07:00"
+actions:
+  - action: nodot

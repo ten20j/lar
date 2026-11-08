@@ -1,0 +1,12 @@
+id: spike_tick
+alias: Phase 0 midnight tick
+triggers:
+  - trigger: time
+    at: "00:00:00"
+    weekday: [mon, tue]
+actions:
+  - action: notify.ntfy
+    target:
+      entity_id: sensor.x
+    data:
+      message: "hi {{ now() }}"
