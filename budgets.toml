@@ -1,0 +1,42 @@
+# Footprint budgets, read by `cargo xtask budgets <result.json>...` (xtask/src/budgets.rs).
+# Exit status 1 means at least one number is over its limit.
+
+# Absolute limits from main plan section 3. They apply to Jim's full plugin set;
+# Phase 0's binary sits well below them. A result over any ceiling always fails.
+[ceiling]
+binary_bytes = 15_000_000
+idle_rss_bytes = 20_000_000
+idle_cpu_pct_of_one_core = 0.5
+ready_ms = 1000
+
+# A PR that grows a measured number by more than this must update its [baseline] in the same PR,
+# so growth is always a visible, reviewed decision.
+[ratchet]
+max_growth_pct = 3
+
+# Baselines per target, for the default features and the release profile.
+# Filled in during wave 5. 0 means not measured yet, and the ratchet skips it.
+# Other profiles are not ratcheted.
+[baseline."aarch64-apple-darwin"]
+binary_bytes = 0
+idle_rss_bytes = 0
+
+[baseline."aarch64-unknown-linux-gnu"]
+binary_bytes = 0
+idle_rss_bytes = 0
+
+[baseline."aarch64-unknown-linux-musl"]
+binary_bytes = 0
+idle_rss_bytes = 0
+
+[baseline."armv7-unknown-linux-gnueabihf"]
+binary_bytes = 0
+idle_rss_bytes = 0
+
+[baseline."x86_64-unknown-linux-gnu"]
+binary_bytes = 0
+idle_rss_bytes = 0
+
+[baseline."x86_64-unknown-linux-musl"]
+binary_bytes = 0
+idle_rss_bytes = 0
