@@ -136,7 +136,6 @@ pub enum UnitArg {
 /// The arguments of `lar import dyson` (Phase 2 plan section 5.6).
 #[derive(Args, Clone, Debug)]
 #[command(group(ArgGroup::new("source").required(true).args(["from", "wifi_ssid"])))]
-#[allow(dead_code)] // card IC reads these
 pub struct DysonImportArgs {
     /// HA's `.storage/core.config_entries`, or `-` for stdin.
     #[arg(long)]
