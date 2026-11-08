@@ -1,0 +1,15 @@
+[package]
+name = "lar-platform"
+description = "Lar's OS integration: launchd and systemd service files, and the rotating log file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

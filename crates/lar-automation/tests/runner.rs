@@ -1,15 +1,19 @@
 //! Timer loop and runner tests: paused tokio time, `FakeClock`, a recording dispatcher.
+//!
+//! These are Phase 0's tests, mechanically moved to the Phase 1 signatures by F0b and ignored
+//! until card R writes the runner. Card R reworks them for the new model; the ones about the
+//! timer loop itself may move to `tests/trigger_time.rs` (card S2).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use jiff::{SignedDuration, Timestamp};
-use lar_automation::runner::{CATCH_UP, MAX_SLEEP};
+use lar_automation::trigger::timer::{CATCH_UP, MAX_SLEEP};
 use lar_automation::{RunError, Runner, RunnerDeps};
 use lar_config::{Automation, Common, Mode, Step, StepKind, Trigger};
-use lar_core::{ActionDispatcher, Bus, DispatchError, FakeClock};
-use lar_plugin_api::{ActionCall, Event, RunOutcome};
+use lar_core::{ActionDispatcher, Bus, DispatchError, FakeClock, MemoryKv, StateMachine};
+use lar_plugin_api::{ActionCall, Event, Redactor, RunOutcome};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
@@ -95,7 +99,7 @@ struct Rig {
     runner: Arc<Runner>,
 }
 
-fn rig_with(autos: Vec<Automation>, disp: FakeDispatcher) -> Rig {
+async fn rig_with(autos: Vec<Automation>, disp: FakeDispatcher) -> Rig {
     let clock = FakeClock::new(base());
     let disp = Arc::new(disp);
     let bus = Bus::new();
@@ -103,26 +107,42 @@ fn rig_with(autos: Vec<Automation>, disp: FakeDispatcher) -> Rig {
     let cancel = CancellationToken::new();
     let runner = Runner::start(
         autos,
+        vec![],
         RunnerDeps {
             clock: clock.clone(),
             tz: jiff::tz::TimeZone::get("America/Los_Angeles").unwrap(),
-            dispatcher: disp.clone(),
+            states: Arc::new(StateMachine::new(bus.clone(), clock.clone())),
             bus,
+            dispatcher: disp.clone(),
+            kv: Arc::new(MemoryKv::default()),
+            location: None,
+            catch_up: CATCH_UP,
+            redact: Redactor::default(),
             cancel: cancel.clone(),
         },
     )
+    .await
     .unwrap();
     Rig {
         clock,
         disp,
         rx,
         cancel,
-        runner: Arc::new(runner),
+        runner,
     }
 }
 
-fn rig(autos: Vec<Automation>) -> Rig {
-    rig_with(autos, FakeDispatcher::default())
+async fn rig(autos: Vec<Automation>) -> Rig {
+    rig_with(autos, FakeDispatcher::default()).await
+}
+
+/// Each automation's next deadline, sorted by id.
+fn next_fires(r: &Rig) -> Vec<(String, Timestamp)> {
+    r.runner
+        .automations()
+        .into_iter()
+        .map(|a| (a.id, a.next_fire.unwrap()))
+        .collect()
 }
 
 /// Lets spawned tasks run.
@@ -156,10 +176,11 @@ fn simple(id: &str) -> Automation {
 const HOUR: Duration = Duration::from_secs(3600);
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn fires_at_deadline_then_24h_later() {
-    let mut r = rig(vec![simple("a")]);
+    let mut r = rig(vec![simple("a")]).await;
     let first: Timestamp = "2026-11-07T21:00:00Z".parse().unwrap();
-    assert_eq!(r.runner.next_fires(), vec![("a".to_string(), first)]);
+    assert_eq!(next_fires(&r), vec![("a".to_string(), first)]);
     advance(HOUR - Duration::from_secs(1)).await;
     assert!(r.disp.calls().is_empty());
     advance(Duration::from_secs(2)).await;
@@ -175,8 +196,9 @@ async fn fires_at_deadline_then_24h_later() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn jump_3h_past_deadline_is_missed_and_next_day_fires() {
-    let mut r = rig(vec![simple("a")]);
+    let mut r = rig(vec![simple("a")]).await;
     r.clock.jump(SignedDuration::from_hours(3));
     advance(MAX_SLEEP + Duration::from_secs(1)).await;
     assert!(r.disp.calls().is_empty());
@@ -196,8 +218,9 @@ async fn jump_3h_past_deadline_is_missed_and_next_day_fires() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn jump_10min_past_runs_once_late() {
-    let r = rig(vec![simple("a")]);
+    let r = rig(vec![simple("a")]).await;
     r.clock.jump(SignedDuration::from_secs(60 * 70));
     advance(MAX_SLEEP + Duration::from_secs(1)).await;
     assert_eq!(r.disp.calls().len(), 1);
@@ -206,8 +229,9 @@ async fn jump_10min_past_runs_once_late() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn backward_jump_does_not_fire_early_or_twice() {
-    let r = rig(vec![simple("a")]);
+    let r = rig(vec![simple("a")]).await;
     r.clock.jump(SignedDuration::from_hours(-1));
     advance(MAX_SLEEP + Duration::from_secs(1)).await;
     // Monotonic time is far from an hour away, wall time is two hours short.
@@ -220,6 +244,7 @@ async fn backward_jump_does_not_fire_early_or_twice() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn templates_render_now_and_trigger_and_undefined_fails() {
     let good = automation(
         "good",
@@ -240,7 +265,7 @@ async fn templates_render_now_and_trigger_and_undefined_fails() {
             serde_json::json!({"message": "{{ nope }}"}),
         )],
     );
-    let r = rig(vec![good, bad]);
+    let r = rig(vec![good, bad]).await;
     r.runner.run_now("good").await.unwrap();
     let calls = r.disp.calls();
     assert_eq!(calls.len(), 1);
@@ -256,12 +281,13 @@ async fn templates_render_now_and_trigger_and_undefined_fails() {
             "nested": {"list": ["manual", 7, true]},
         })
     );
-    let err = r.runner.run_now("bad").await.unwrap_err();
-    assert!(matches!(err, RunError::Failed(_)), "{err}");
+    let rec = r.runner.run_now("bad").await.unwrap();
+    assert!(matches!(rec.outcome, RunOutcome::Failed(_)), "{rec:?}");
     assert_eq!(r.disp.calls().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn dispatcher_error_stops_remaining_steps() {
     let a = automation(
         "a",
@@ -273,9 +299,12 @@ async fn dispatcher_error_stops_remaining_steps() {
     );
     let disp = FakeDispatcher::default();
     *disp.fail_on.lock().unwrap() = Some("light.turn_on".into());
-    let mut r = rig_with(vec![a], disp);
-    let err = r.runner.run_now("a").await.unwrap_err();
-    assert!(err.to_string().contains("light.turn_on"), "{err}");
+    let mut r = rig_with(vec![a], disp).await;
+    let rec = r.runner.run_now("a").await.unwrap();
+    assert!(
+        matches!(&rec.outcome, RunOutcome::Failed(e) if e.contains("light.turn_on")),
+        "{rec:?}"
+    );
     assert_eq!(r.disp.calls().len(), 1);
     let evs = events(&mut r.rx);
     let rec = only_record(&evs);
@@ -284,13 +313,14 @@ async fn dispatcher_error_stops_remaining_steps() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn single_mode_skips_overlapping_run() {
     let gate = Arc::new(Notify::new());
     let disp = FakeDispatcher {
         gate: Some(gate.clone()),
         ..Default::default()
     };
-    let r = rig_with(vec![simple("a")], disp);
+    let r = rig_with(vec![simple("a")], disp).await;
     let runner = r.runner.clone();
     let manual = tokio::spawn(async move { runner.run_now("a").await });
     settle().await;
@@ -309,12 +339,13 @@ async fn single_mode_skips_overlapping_run() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn run_now_runs_at_once_and_keeps_schedule() {
-    let mut r = rig(vec![simple("a")]);
-    let before = r.runner.next_fires();
+    let mut r = rig(vec![simple("a")]).await;
+    let before = next_fires(&r);
     r.runner.run_now("a").await.unwrap();
     assert_eq!(r.disp.calls().len(), 1);
-    assert_eq!(r.runner.next_fires(), before);
+    assert_eq!(next_fires(&r), before);
     let evs = events(&mut r.rx);
     let rec = only_record(&evs);
     assert_eq!(rec.scheduled, None);
@@ -328,15 +359,17 @@ async fn run_now_runs_at_once_and_keeps_schedule() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "until card R"]
 async fn cancellation_stops_every_timer() {
-    let r = rig(vec![simple("a"), simple("b")]);
+    let r = rig(vec![simple("a"), simple("b")]).await;
     r.cancel.cancel();
-    r.runner.join().await;
+    r.runner.shutdown().await;
     advance(48 * HOUR).await;
     assert!(r.disp.calls().is_empty());
 }
 
 #[test]
+#[ignore = "until card R"]
 fn validate_reports_every_problem_with_the_id() {
     let mut a = automation(
         "bad",
@@ -349,8 +382,8 @@ fn validate_reports_every_problem_with_the_id() {
     if let StepKind::Call { target, .. } = &mut a.actions[0].kind {
         *target = vec!["not an id".into()];
     }
-    let errs = Runner::validate(&[a, simple("ok")]).unwrap_err();
+    let errs = Runner::validate(&[a, simple("ok")], &[], None).unwrap_err();
     assert!(errs.len() >= 4, "{errs:?}");
     assert!(errs.iter().all(|e| e.starts_with("bad: ")), "{errs:?}");
-    assert!(Runner::validate(&[simple("ok")]).is_ok());
+    assert!(Runner::validate(&[simple("ok")], &[], None).is_ok());
 }

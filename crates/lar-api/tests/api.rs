@@ -1,14 +1,20 @@
 //! Route and server tests with a fake state source.
+//!
+//! Phase 0's tests, moved to the Phase 1 router by F0b. The route tests are ignored until card U2
+//! (they need `Auth`, which card U1 writes) and card U2 reworks them around `FakeHub`; the server
+//! tests need neither and run now.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use lar_api::{ApiError, router, serve};
-use lar_core::StateReader;
-use lar_plugin_api::{Attributes, EntityId, State};
+use lar_api::auth::Auth;
+use lar_api::{ApiState, Hub, HubError, PluginForm, PluginInfo, SaveOutcome, router, serve};
+use lar_core::{MemoryKv, StateReader};
+use lar_plugin_api::{ActionCall, Attributes, AutomationInfo, EntityId, RunRecord, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
@@ -38,11 +44,54 @@ fn state(id: &str, value: &str) -> Arc<State> {
     })
 }
 
+/// A hub that only knows states; everything else is card U2's `FakeHub`.
+struct StateHub(Arc<Fake>);
+
+#[async_trait]
+impl Hub for StateHub {
+    fn states(&self) -> Arc<dyn StateReader> {
+        self.0.clone()
+    }
+    fn plugins(&self) -> Vec<PluginInfo> {
+        Vec::new()
+    }
+    fn automations(&self) -> Vec<AutomationInfo> {
+        Vec::new()
+    }
+    async fn runs(&self, _automation: &str) -> Vec<RunRecord> {
+        Vec::new()
+    }
+    async fn run_automation(&self, id: &str) -> Result<RunRecord, HubError> {
+        Err(HubError::NotFound(id.to_string()))
+    }
+    async fn call(&self, call: ActionCall) -> Result<serde_json::Value, HubError> {
+        Err(HubError::NotFound(format!("{}.{}", call.domain, call.name)))
+    }
+    fn plugin_form(&self, _domain: &str) -> Option<PluginForm> {
+        None
+    }
+    async fn save_plugin_form(
+        &self,
+        _domain: &str,
+        _values: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<SaveOutcome, Vec<String>> {
+        Err(vec!["not supported".into()])
+    }
+    async fn save_plugin_text(
+        &self,
+        _domain: &str,
+        _text: &str,
+    ) -> Result<SaveOutcome, Vec<String>> {
+        Err(vec!["not supported".into()])
+    }
+}
+
 fn app() -> axum::Router {
-    router(Arc::new(Fake(vec![
-        state("sensor.a", "1"),
-        state("sensor.b", "2"),
-    ])))
+    let fake = Arc::new(Fake(vec![state("sensor.a", "1"), state("sensor.b", "2")]));
+    router(ApiState {
+        hub: Arc::new(StateHub(fake)),
+        auth: Auth::new(Arc::new(MemoryKv::default()), "test-token".into()),
+    })
 }
 
 async fn get(path: &str) -> (StatusCode, String) {
@@ -54,6 +103,7 @@ async fn get(path: &str) -> (StatusCode, String) {
 }
 
 #[tokio::test]
+#[ignore = "until card U2"]
 async fn api_root() {
     let (s, b) = get("/api/").await;
     assert_eq!(s, StatusCode::OK);
@@ -61,6 +111,7 @@ async fn api_root() {
 }
 
 #[tokio::test]
+#[ignore = "until card U2"]
 async fn one_state_exact_json() {
     let (s, b) = get("/api/states/sensor.a").await;
     assert_eq!(s, StatusCode::OK);
@@ -71,6 +122,7 @@ async fn one_state_exact_json() {
 }
 
 #[tokio::test]
+#[ignore = "until card U2"]
 async fn all_states_in_order() {
     let (s, b) = get("/api/states").await;
     assert_eq!(s, StatusCode::OK);
@@ -88,6 +140,7 @@ async fn all_states_in_order() {
 }
 
 #[tokio::test]
+#[ignore = "until card U2"]
 async fn missing_entity_is_404() {
     let (s, b) = get("/api/states/sensor.nope").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -95,6 +148,7 @@ async fn missing_entity_is_404() {
 }
 
 #[tokio::test]
+#[ignore = "until card U2"]
 async fn unknown_route_is_404() {
     for path in ["/", "/api/nope", "/api/states/a/b"] {
         let (s, b) = get(path).await;
@@ -104,20 +158,35 @@ async fn unknown_route_is_404() {
 }
 
 #[tokio::test]
-async fn serve_refuses_non_loopback() {
-    for addr in ["0.0.0.0:0", "192.168.1.10:0"] {
-        let addr: SocketAddr = addr.parse().unwrap();
-        let r = serve(addr, app(), CancellationToken::new()).await;
-        assert!(matches!(r, Err(ApiError::NotLoopback(a)) if a == addr));
-    }
+async fn serve_accepts_non_loopback_addresses() {
+    // D7: the API may listen on the LAN. It only warns.
+    let addr: SocketAddr = "0.0.0.0:0".parse().unwrap();
+    let cancel = CancellationToken::new();
+    let server = serve(addr, plain_router(), cancel.clone()).await.unwrap();
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_secs(2), server.wait())
+        .await
+        .expect("server stops after cancel");
+}
+
+/// A router with one open route, so the server tests need no hub.
+fn plain_router() -> axum::Router {
+    axum::Router::new().route(
+        "/api/",
+        axum::routing::get(|| async { r#"{"message":"API running."}"# }),
+    )
 }
 
 #[tokio::test]
 async fn serve_answers_and_stops_on_cancel() {
     let cancel = CancellationToken::new();
-    let server = serve("127.0.0.1:0".parse().unwrap(), app(), cancel.clone())
-        .await
-        .unwrap();
+    let server = serve(
+        "127.0.0.1:0".parse().unwrap(),
+        plain_router(),
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
     assert_ne!(server.local_addr.port(), 0);
 
     let mut sock = TcpStream::connect(server.local_addr).await.unwrap();

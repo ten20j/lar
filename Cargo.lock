@@ -807,16 +807,22 @@ name = "lar"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "jiff",
  "lar-api",
  "lar-automation",
  "lar-config",
  "lar-core",
+ "lar-platform",
  "lar-plugin-api",
+ "lar-plugin-home-connect",
+ "lar-plugin-lg-thinq",
  "lar-plugin-ntfy",
+ "lar-plugin-pushover",
  "lar-store",
  "mimalloc",
+ "mock-cloud",
  "mock-ntfy",
  "reqwest",
  "serde_json",
@@ -831,6 +837,7 @@ dependencies = [
 name = "lar-api"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "jiff",
  "lar-core",
@@ -842,6 +849,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -895,6 +903,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lar-platform"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "lar-plugin-api"
 version = "0.1.0"
 dependencies = [
@@ -913,6 +929,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "lar-plugin-home-connect"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "jiff",
+ "lar-plugin-api",
+ "mock-cloud",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "lar-plugin-lg-thinq"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "jiff",
+ "lar-plugin-api",
+ "mock-cloud",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "lar-plugin-ntfy"
 version = "0.1.0"
 dependencies = [
@@ -921,6 +971,23 @@ dependencies = [
  "jiff",
  "lar-plugin-api",
  "mock-ntfy",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "lar-plugin-pushover"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "jiff",
+ "lar-plugin-api",
+ "mock-cloud",
  "reqwest",
  "schemars",
  "serde",
@@ -1042,6 +1109,18 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mock-cloud"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -1,47 +1,51 @@
-//! Template rendering for action data.
+//! Template rendering for action data and conditions.
 //!
 //! One shared [`minijinja::Environment`] with strict undefined handling, so a typo fails the run
-//! instead of sending an empty alert. Globals: `now()` and, per render, `trigger`.
+//! instead of sending an empty alert. Globals: `now()`; variables (`trigger`, `wait`, `repeat`, ...)
+//! come from the [`Vars`] passed to each render. Card T adds HA's state helpers and native types.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use lar_core::Clock;
-use minijinja::{Environment, UndefinedBehavior, Value};
+use lar_core::{Clock, StateReader};
+use minijinja::{Environment, UndefinedBehavior};
+use serde_json::Value;
 
-/// How a run was started; exposed to templates as `trigger.platform`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    /// A timer fired.
-    Time,
-    /// `Runner::run_now`.
-    Manual,
-}
-
-impl Platform {
-    fn as_str(self) -> &'static str {
-        match self {
-            Platform::Time => "time",
-            Platform::Manual => "manual",
-        }
-    }
-}
+use crate::vars::Vars;
 
 /// The shared template environment.
 pub struct Templates {
     env: Environment<'static>,
+    // Card T's `today_at()`, `states()`, `is_state()` and friends read these three.
+    #[allow(dead_code)]
     clock: Arc<dyn Clock>,
+    #[allow(dead_code)]
     tz: jiff::tz::TimeZone,
+    #[allow(dead_code)]
+    states: Arc<dyn StateReader>,
 }
 
 impl Templates {
-    /// Builds the environment; `now()` reads `clock` and formats in `tz`.
-    pub fn new(clock: Arc<dyn Clock>, tz: jiff::tz::TimeZone) -> Self {
+    /// Builds the environment; `now()` reads `clock` and formats in `tz`; state helpers read `states`.
+    pub fn new(
+        clock: Arc<dyn Clock>,
+        tz: jiff::tz::TimeZone,
+        states: Arc<dyn StateReader>,
+    ) -> Self {
         let mut env = Environment::new();
         env.set_undefined_behavior(UndefinedBehavior::Strict);
         let (c, z) = (clock.clone(), tz.clone());
         env.add_function("now", move || zoned_rfc3339(&*c, &z));
-        Self { env, clock, tz }
+        Self {
+            env,
+            clock,
+            tz,
+            states,
+        }
+    }
+
+    /// Whether `s` contains template syntax; strings without it are never rendered or converted.
+    pub fn is_template(s: &str) -> bool {
+        s.contains("{{") || s.contains("{%")
     }
 
     /// Checks that `source` compiles (used by `validate`).
@@ -52,40 +56,39 @@ impl Templates {
             .map_err(|e| e.to_string())
     }
 
-    /// Renders one string.
-    pub fn render_str(&self, source: &str, platform: Platform) -> Result<String, String> {
-        let now = zoned_rfc3339(&*self.clock, &self.tz);
-        let trigger: BTreeMap<&str, Value> = BTreeMap::from([
-            ("platform", Value::from(platform.as_str())),
-            ("now", Value::from(now)),
-        ]);
-        let ctx: BTreeMap<&str, Value> = BTreeMap::from([("trigger", Value::from(trigger))]);
+    /// Renders one string with `vars` as the context.
+    pub fn render_str(&self, source: &str, vars: &Vars) -> Result<String, String> {
         self.env
-            .render_str(source, Value::from(ctx))
+            .render_str(source, vars.to_template_value())
             .map_err(|e| e.to_string())
     }
 
     /// Renders every string in `value`, recursively through objects and arrays.
-    /// Results stay strings; other types pass through unchanged.
-    pub fn render_value(
-        &self,
-        value: &serde_json::Value,
-        platform: Platform,
-    ) -> Result<serde_json::Value, String> {
-        use serde_json::Value as J;
+    /// Results stay strings (card T adds native types); other types pass through unchanged.
+    pub fn render_value(&self, value: &Value, vars: &Vars) -> Result<Value, String> {
         Ok(match value {
-            J::String(s) => J::String(self.render_str(s, platform)?),
-            J::Array(a) => J::Array(
+            Value::String(s) => Value::String(self.render_str(s, vars)?),
+            Value::Array(a) => Value::Array(
                 a.iter()
-                    .map(|v| self.render_value(v, platform))
+                    .map(|v| self.render_value(v, vars))
                     .collect::<Result<_, _>>()?,
             ),
-            J::Object(o) => J::Object(
+            Value::Object(o) => Value::Object(
                 o.iter()
-                    .map(|(k, v)| Ok((k.clone(), self.render_value(v, platform)?)))
+                    .map(|(k, v)| Ok((k.clone(), self.render_value(v, vars)?)))
                     .collect::<Result<_, String>>()?,
             ),
             other => other.clone(),
+        })
+    }
+
+    /// Renders `source` and reads the result as HA's `result_as_boolean` does.
+    pub fn eval_bool(&self, source: &str, vars: &Vars) -> Result<bool, String> {
+        let text = self.render_str(source, vars)?;
+        let text = text.trim().to_lowercase();
+        Ok(match text.as_str() {
+            "true" | "yes" | "on" | "enable" | "1" => true,
+            other => other.parse::<f64>().is_ok_and(|n| n != 0.0 && !n.is_nan()),
         })
     }
 }

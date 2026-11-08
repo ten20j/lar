@@ -1,6 +1,6 @@
 [package]
 name = "lar-api"
-description = "Lar's REST API"
+description = "Lar's REST API and web UI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,20 +8,24 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Optional web UI (card U); off by default.
+# The web UI (cards U3 and W2).
 ui = ["dep:minijinja"]
+# FakeHub and friends for tests of this crate and of `lar`.
+testing = []
 
 [dependencies]
+async-trait.workspace = true
 axum.workspace = true
 jiff.workspace = true
-ring.workspace = true
 lar-core.workspace = true
 lar-plugin-api.workspace = true
 minijinja = { workspace = true, optional = true }
+ring.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread"] }

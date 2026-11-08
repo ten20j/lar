@@ -8,7 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["store-sqlite", "ntfy", "ui"]
+default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "ui"]
+home_connect = ["dep:lar-plugin-home-connect"]
+lg_thinq = ["dep:lar-plugin-lg-thinq"]
+pushover = ["dep:lar-plugin-pushover"]
 ntfy = ["dep:lar-plugin-ntfy"]
 store-sqlite = ["lar-store/sqlite"]
 store-redb = ["lar-store/redb"]
@@ -18,14 +21,19 @@ mimalloc = ["dep:mimalloc"]
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
 clap.workspace = true
 jiff.workspace = true
 lar-api.workspace = true
 lar-automation.workspace = true
 lar-config.workspace = true
 lar-core.workspace = true
+lar-platform.workspace = true
 lar-plugin-api.workspace = true
+lar-plugin-home-connect = { workspace = true, optional = true }
+lar-plugin-lg-thinq = { workspace = true, optional = true }
 lar-plugin-ntfy = { workspace = true, optional = true }
+lar-plugin-pushover = { workspace = true, optional = true }
 lar-store.workspace = true
 mimalloc = { workspace = true, optional = true }
 reqwest.workspace = true
@@ -36,6 +44,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+mock-cloud.workspace = true
 mock-ntfy.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

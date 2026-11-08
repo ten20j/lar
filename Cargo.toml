@@ -1,6 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "plugins/ntfy", "tools/mock-ntfy", "xtask"]
+members = [
+    "crates/*",
+    "plugins/ntfy",
+    "plugins/home_connect",
+    "plugins/lg_thinq",
+    "plugins/pushover",
+    "tools/mock-ntfy",
+    "tools/mock-cloud",
+    "xtask",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,8 +29,13 @@ lar-config = { path = "crates/lar-config" }
 lar-automation = { path = "crates/lar-automation" }
 lar-store = { path = "crates/lar-store", default-features = false }
 lar-api = { path = "crates/lar-api" }
+lar-platform = { path = "crates/lar-platform" }
 lar-plugin-ntfy = { path = "plugins/ntfy" }
+lar-plugin-home-connect = { path = "plugins/home_connect" }
+lar-plugin-lg-thinq = { path = "plugins/lg_thinq" }
+lar-plugin-pushover = { path = "plugins/pushover" }
 mock-ntfy = { path = "tools/mock-ntfy" }
+mock-cloud = { path = "tools/mock-cloud" }
 
 # External crates (versions and features from Phase 0 plan section 5.1)
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "time", "net", "signal", "sync", "io-util"] }

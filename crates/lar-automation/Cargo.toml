@@ -1,6 +1,6 @@
 [package]
 name = "lar-automation"
-description = "Lar's schedule math, timer loop and automation runner"
+description = "Lar's automation engine: triggers, conditions, templates, executor and runner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
 lar-config.workspace = true
@@ -21,7 +22,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-async-trait.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
