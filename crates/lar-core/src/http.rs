@@ -1,4 +1,4 @@
-//! The shared HTTP client. Stub: card T implements `install_crypto_provider` and `client`.
+//! The shared HTTP client: reqwest over rustls with the ring provider, no OpenSSL, no aws-lc-rs.
 
 use std::time::Duration;
 
@@ -34,20 +34,56 @@ impl Default for HttpOptions {
     }
 }
 
-/// Why the HTTP client could not be built. Stub: card T replaces it.
+/// Why the HTTP client could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
-    /// Placeholder variant.
-    #[error("{0}")]
-    Other(String),
+    /// The TLS configuration could not be built (for example rustls rejected the protocol versions).
+    #[error("TLS setup failed: {0}")]
+    Tls(#[from] rustls::Error),
+    /// reqwest refused to build the client, e.g. the platform verifier found no CA certificates.
+    #[error("HTTP client setup failed: {0}")]
+    Client(#[from] reqwest::Error),
 }
 
 /// Installs ring as the process-wide rustls provider. Idempotent.
 pub fn install_crypto_provider() {
-    todo!("card T")
+    // Err means a provider is already installed (ours or someone else's); keeping it is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
 /// Builds the shared client.
-pub fn client(_opts: &HttpOptions) -> Result<reqwest::Client, HttpError> {
-    todo!("card T")
+///
+/// No overall request timeout is set: streams are long-lived, so callers set timeouts per request.
+pub fn client(opts: &HttpOptions) -> Result<reqwest::Client, HttpError> {
+    // reqwest reads rustls's process default provider when it builds, so install it first.
+    install_crypto_provider();
+    let builder = reqwest::Client::builder()
+        .http1_only()
+        .connect_timeout(opts.connect_timeout)
+        .tcp_keepalive(opts.tcp_keepalive)
+        .user_agent(opts.user_agent.as_str());
+    let builder = match opts.roots {
+        // reqwest's default with `rustls-no-provider` is rustls-platform-verifier.
+        Roots::Platform => builder,
+        #[cfg(feature = "webpki-roots")]
+        Roots::Webpki => builder.tls_backend_preconfigured(webpki_config()?),
+    };
+    Ok(builder.build()?)
+}
+
+/// A rustls config trusting Mozilla's roots. The roots are bare trust anchors rather than full
+/// certificates, so reqwest's `tls_certs_only` cannot take them; a preconfigured config can.
+#[cfg(feature = "webpki-roots")]
+fn webpki_config() -> Result<rustls::ClientConfig, rustls::Error> {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    // Matches `http1_only`; a preconfigured config does not get ALPN from reqwest's builder.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
 }
