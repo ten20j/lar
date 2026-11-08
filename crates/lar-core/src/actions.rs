@@ -133,6 +133,21 @@ impl ActionRegistry {
         names
     }
 
+    /// The actions `owner` registered, as `domain.name`, sorted.
+    pub fn actions_of(&self, owner: &str) -> Vec<String> {
+        let map = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        let mut names: Vec<String> = map
+            .iter()
+            .filter(|(_, route)| match route {
+                Route::Service(h) => h.owner == owner,
+                Route::Entity(owners) => owners.contains_key(owner),
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Calls one plugin in its own task, so a panic or a hang becomes an error, not a crash.
     async fn invoke(
         key: &str,

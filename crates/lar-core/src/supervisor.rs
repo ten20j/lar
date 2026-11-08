@@ -421,6 +421,18 @@ impl Supervisor {
         out
     }
 
+    /// The entities `domain` declared (at setup or while running), sorted.
+    pub fn entities_of(&self, domain: &str) -> Vec<EntityId> {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        match slots.keys().find(|d| **d == domain) {
+            Some(&d) => {
+                drop(slots);
+                self.shared.backend.entities(d)
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// Cancels, waits up to 5 s, then aborts what's left.
     pub async fn shutdown(&self) {
         self.shared.root.cancel();

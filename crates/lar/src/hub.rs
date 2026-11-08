@@ -302,8 +302,6 @@ impl Hub for LarHub {
 
     fn plugins(&self) -> Vec<PluginInfo> {
         let health = self.deps.supervisor.health();
-        let actions = self.deps.registry.names();
-        let states = self.deps.states.all();
         plugins::compiled_in()
             .iter()
             .map(|&domain| {
@@ -311,10 +309,6 @@ impl Hub for LarHub {
                     lar_config::plugin_file(&self.deps.config_dir, domain),
                     Ok(PluginFile::UiOwned | PluginFile::HandWritten)
                 );
-                // The core doesn't expose ownership per plugin (see the card's change request),
-                // so go by naming: entities are `<kind>.<domain>_...`, actions are
-                // `<domain>.<name>` or `<kind>.<domain>`.
-                let prefix = format!("{domain}_");
                 PluginInfo {
                     domain: domain.to_owned(),
                     configured,
@@ -322,19 +316,14 @@ impl Hub for LarHub {
                         .iter()
                         .find(|(d, _)| *d == domain)
                         .map(|(_, h)| h.clone()),
-                    entities: states
+                    entities: self
+                        .deps
+                        .supervisor
+                        .entities_of(domain)
                         .iter()
-                        .filter(|s| s.entity_id.object_id().starts_with(&prefix))
-                        .map(|s| s.entity_id.to_string())
+                        .map(ToString::to_string)
                         .collect(),
-                    actions: actions
-                        .iter()
-                        .filter(|a| {
-                            a.split_once('.')
-                                .is_some_and(|(d, n)| d == domain || n == domain)
-                        })
-                        .cloned()
-                        .collect(),
+                    actions: self.deps.registry.actions_of(domain),
                 }
             })
             .collect()
