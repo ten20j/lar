@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lar: sign in</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 22rem; margin: 4rem auto; padding: 0 1rem; }
+label, input, button { display: block; width: 100%; box-sizing: border-box; margin-top: .6rem; font-size: 1rem; }
+input, button { padding: .5rem; }
+.error { color: #b00020; }
+</style>
+</head>
+<body>
+<h1>Lar</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/login">
+<input type="hidden" name="next" value="{{ next }}">
+<label for="password">Password</label>
+<input id="password" type="password" name="password" autocomplete="current-password" autofocus required>
+<button type="submit">Sign in</button>
+</form>
+</body>
+</html>

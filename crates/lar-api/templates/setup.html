@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lar: set a password</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 22rem; margin: 4rem auto; padding: 0 1rem; }
+label, input, button { display: block; width: 100%; box-sizing: border-box; margin-top: .6rem; font-size: 1rem; }
+input, button { padding: .5rem; }
+.error { color: #b00020; }
+</style>
+</head>
+<body>
+<h1>Lar</h1>
+<p>Choose a password for the web interface (at least 8 characters).</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/setup">
+<label for="password">Password</label>
+<input id="password" type="password" name="password" autocomplete="new-password" minlength="8" autofocus required>
+<label for="confirm">Repeat the password</label>
+<input id="confirm" type="password" name="confirm" autocomplete="new-password" minlength="8" required>
+<button type="submit">Set password</button>
+</form>
+</body>
+</html>
