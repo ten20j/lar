@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "kind": "size",
+  "git": {
+    "rev": "fed0c60",
+    "dirty": false
+  },
+  "date": "2026-11-08T03:58:57Z",
+  "host": {
+    "name": "jimMini",
+    "os": "macOS 26.1",
+    "arch": "aarch64",
+    "model": null,
+    "mem_bytes": null
+  },
+  "build": {
+    "target": "aarch64-unknown-linux-musl",
+    "profile": "release",
+    "features": [
+      "ntfy",
+      "store-sqlite",
+      "webpki-roots"
+    ],
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "size": {
+    "stripped_bytes": 5985136
+  }
+}
