@@ -15,11 +15,16 @@ ready_ms = 1000
 max_growth_pct = 3
 
 # Baselines per target, for the default features and the release profile.
-# Filled in during wave 5. 0 means not measured yet, and the ratchet skips it.
-# Other profiles are not ratcheted.
+# 0 means not measured yet, and the ratchet skips it. Other profiles are not ratcheted.
+# aarch64-apple-darwin: wave 5 quiet run on Jim's M1 (bench/BASELINE.md). The RSS is the
+# 10-minute `cargo xtask idle --config dev/config` p50 (live TLS to ntfy.sh), so compare
+# like with like; the 6 h soak settled lower, at 6.7 MB.
+# x86_64-unknown-linux-gnu is what CI measures (ubuntu-latest, dev/ci-config against
+# mock-ntfy). Fill it from the first CI run once the GitHub repo exists.
+# The other Linux targets have never been run (no Linux host or Pi yet).
 [baseline."aarch64-apple-darwin"]
-binary_bytes = 0
-idle_rss_bytes = 0
+binary_bytes = 4_372_576
+idle_rss_bytes = 10_027_008
 
 [baseline."aarch64-unknown-linux-gnu"]
 binary_bytes = 0

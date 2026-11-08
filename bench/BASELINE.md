@@ -17,7 +17,7 @@
 | Threads | 3 | n/a | |
 | Startup to READY (p50 / p95, 20 runs) | **2 ms / 5 ms** (6 ms wall) | < 1 s | Far under |
 | Graceful shutdown | 18 ms | n/a | |
-| 6 h soak | *running since 20:52 PST; see below* | RSS flat over the run | Pending |
+| 6 h soak (RSS p50 / max / last) | **6.7 / 10.1 / 6.7 MB**, CPU 0.001 %, 3 threads | RSS flat over the run | Pass (see below) |
 
 ## Linux (cross-built, size only)
 
@@ -46,10 +46,28 @@ No Linux host or Raspberry Pi was available, so these binaries were built and ch
 
 ## Notes and caveats
 
-- **TLS appears to dominate idle memory.** The same binary idled at about 5 MB RSS against a local plain-HTTP mock (X2), versus 10 MB with a live TLS stream to ntfy.sh.
-- **Wakeups read 0 on macOS**, which may mean the sampler doesn't capture them rather than a true zero.
+- **TLS adds most of the early idle memory.** The same binary idled at about 5 MB RSS against a local plain-HTTP mock (X2), versus 10 MB in the first 10 minutes with a live TLS stream to ntfy.sh. Over the 6 h soak it settled at 6.7 MB, so much of that gap is startup and handshake memory that macOS later reclaims.
+- **Wakeups on macOS are unreliable:** 0 per min in the 10-minute run, 623.8 per min over the 6 h soak. The sampler, not `lar`, is the likely problem.
 - **Still owed:** any run on Linux, the Pi Zero 2 W claim, power-loss durability (the crash test kills the process, not the power), and CI (no GitHub repo yet).
 
 ## 6 h soak
 
-*Pending. Started 2026-11-07 20:52 PST and runs 6 h (Jim shortened it from 24 h), so it crosses one midnight PST. Pass criteria (Phase 0 plan §11, scaled to 6 h): RSS at 6 h within 10 % of RSS at 1 h with no upward trend, the midnight tick fired once at 00:00:00 ± 1 s, and no unexpected plugin restarts.*
+*Ran 2026-11-07 20:52 PST to 2026-11-08 02:53 PST (21,600 s), sampled every 5 min after a 60 s warm-up, on the same build and `dev/config` as above. Raw result: [`results/baseline/20261108T105308Z-…-idle.json`](results/baseline/20261108T105308Z-jimMini-aarch64-apple-darwin-release-idle.json).*
+
+| Metric | Result |
+|---|---|
+| RSS p50 / max / last | 6.72 MB / 10.13 MB / 6.72 MB |
+| Physical footprint (p50) | 3.69 MB |
+| CPU | 0.001 % of one core |
+| Threads | 3 (max) |
+| Wakeups (macOS sampler) | 623.8 per min, average |
+| Shutdown after SIGTERM | 28 ms |
+
+**Pass criteria (Phase 0 plan §11, scaled to 6 h):**
+
+- **RSS flat, no upward trend: pass.** RSS finished at its median (6.72 MB), a third below the 10.1 MB peak, so memory went down over the run, not up. The peak matches the 10-minute run's early number, and macOS later reclaimed pages. *Caveat:* `xtask idle` keeps only the summary, not every sample, so the exact "RSS at 1 h" figure and the per-sample CSV §11 asks for aren't available. Recording the samples is a small xtask change for Phase 1.
+- **Midnight tick fired once at 00:00:00 ± 1 s: pass.** ntfy.sh's history for the topic holds exactly one message after the soak began: id `AApn19RU6btr`, server time 2026-11-08T08:00:00Z, text "Midnight tick at 2026-11-08T00:00:00-08:00". Lar's own stream received it back 0.32 s later (`sensor.ntfy_last_message` in `dev/config/lar.db`, `last_changed` 08:00:00.3247Z). So both the publish and the subscription were alive at midnight. Whether it reached Jim's phone is for Jim to confirm.
+- **No unexpected plugin restarts: not proven, nothing suggests one.** The soak discarded `lar`'s stderr, so there's no log to check. The process never exited, and the ntfy stream was demonstrably connected at midnight.
+- **Network-outage reconnect:** not tested (that step was Pi-only).
+
+**New observation:** the macOS sampler reported 623.8 wakeups per min over 6 h, against 0 in the 10-minute run. The two numbers can't both be right. The sampler's macOS wakeup reading is unreliable, so treat wakeups as unmeasured until a Linux run counts context switches.

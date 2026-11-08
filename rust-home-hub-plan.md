@@ -41,24 +41,25 @@ The outage shows two of Lar's design rules:
 
 ## 3. Footprint budget
 
-These are **targets, not measurements**. Phase 0 sets the real baseline, and CI enforces it from then on.
+The targets below were set before any code existed. Phase 0 measured its walking skeleton (core, automations, SQLite store, read-only API, the ntfy plugin over TLS) on Jim's M1 Mac mini on 2026-11-07/08. The details are in [`bench/BASELINE.md`](bench/BASELINE.md). Every target is **confirmed unchanged**: Phase 0's numbers leave plenty of room for the plugins still to come, and CI enforces the ceilings plus a 3 % per-PR growth ratchet (`budgets.toml`).
 
-| Metric | Target | Notes |
-|---|---|---|
-| Binary size, Jim's plugin set, stripped | ≤ 15 MB | `cargo bloat` is tracked per plugin |
-| Idle memory (RSS), everything Jim runs | ≤ 20 MB | measured after 24 h of uptime; **no helper processes to add on top** |
-| Idle CPU | < 0.5 % of one core | no polling loops where a device can push events |
-| Startup until automations are live | < 1 s | |
-| Minimum hardware | Raspberry Pi Zero 2 W (512 MB) | release-tested on it |
-| Z-Wave driver (Project Z) | ≤ 3 MB extra memory | replaces the Z-Wave JS add-on, estimated 100+ MB on Node |
-| AirPlay sender (Project A) | ≤ 3 MB extra memory while idle | replaces pyatv in HA; buffers are freed after each announcement |
+| Metric | Target | Phase 0 measured (M1, macOS) | Notes |
+|---|---|---|---|
+| Binary size, Jim's plugin set, stripped | ≤ 15 MB | 4.37 MB (Linux aarch64 musl, size only: under 6 MB) | `cargo bloat` is tracked per plugin |
+| Idle memory (RSS), everything Jim runs | ≤ 20 MB | 6.7 MB median over a 6 h soak (peak 10.1 MB, early on) | measured over a 6 h soak that crosses midnight; longer runs are watched in Phase 1's first week. **No helper processes to add on top** |
+| Idle CPU | < 0.5 % of one core | 0.001 % | no polling loops where a device can push events |
+| Startup until automations are live | < 1 s | 2 ms p50, 5 ms p95 | |
+| Minimum hardware | Raspberry Pi Zero 2 W (512 MB) | **untested**: no Pi was available, and no Linux build has been run yet | release-tested on it before the claim is made |
+| Z-Wave driver (Project Z) | ≤ 3 MB extra memory | n/a | replaces the Z-Wave JS add-on, estimated 100+ MB on Node |
+| AirPlay sender (Project A) | ≤ 3 MB extra memory while idle | n/a | replaces pyatv in HA; buffers are freed after each announcement |
 
 **How we hit the targets:**
 - A single-threaded `tokio` runtime by default.
 - TLS through `rustls` with `ring`; no OpenSSL.
 - Every plugin is an optional cargo feature.
 - The web UI is assets embedded in the binary; there's no JS runtime on the server.
-- Release builds use LTO with `codegen-units = 1` and `strip`. `opt-level` is `s` or `3`, whichever Phase 0 measures as better.
+- Release builds use fat LTO with `codegen-units = 1`, `strip` and **`opt-level = "z"`** (Phase 0, X1: 21 % smaller than `s` on macOS and 8.5 % smaller on aarch64 Linux, with nothing more than 15 % slower). The bundled SQLite is trimmed with compile flags.
+- Linux release builds are static musl binaries using the system allocator (Phase 0, X3).
 - `panic = "unwind"` is kept on purpose, so a panicking plugin is restarted instead of taking the alarm down.
 - **A CI gate fails any PR that grows binary size or idle memory past budget.** A public dashboard shows the numbers over time.
 
@@ -140,7 +141,7 @@ These are **targets, not measurements**. Phase 0 sets the real baseline, and CI 
 - **Registry and state machine:** entities have ids, states and attributes. Every change goes on the event bus as a `tokio::sync::broadcast` event.
 - **Actions (HA calls these services):** `domain.action` calls dispatched to plugins, the same shape as HA, so YAML ports over cleanly.
 - **Supervisor:** each plugin runs in its own task, with health status, restart with exponential backoff, and panic isolation.
-- **Store:** SQLite through `rusqlite`, or `redb` if it's smaller in Phase 0. It holds the state needed to restore after a restart, the alarm state and a short history. Long-term history is an optional plugin.
+- **Store:** SQLite through `rusqlite` (bundled, WAL, `synchronous=FULL`), written from one dedicated thread. Phase 0 (X2) kept it over `redb`: redb saved only 0.5 MB of binary and 0.05 MB of memory, below the 1 MB bar for switching, and both survived 100 crash kills. It holds the state needed to restore after a restart, the alarm state and a short history. Long-term history is an optional plugin.
 - **Platform layer:** installs as a launchd, systemd or Windows service (`service-manager`); handles directories, serial ports and mDNS.
 
 ### 5.2 Automation engine: a subset of HA's YAML
@@ -160,16 +161,24 @@ Supported from day one, because Jim's automations use all of it:
 
 We skip loading compiled plugin libraries at runtime. Rust has no stable binary interface between builds, so that approach would be fragile.
 
+The trait as Phase 0 built it (`lar-plugin-api`; it changed from the first sketch: an added `run`, actions routed by `domain.name`, config passed unparsed, health pushed instead of polled):
+
 ```rust
 #[async_trait]
-pub trait Integration: Send + Sync {
-    fn domain(&self) -> &'static str;                                   // "home_connect"
-    fn config_schema(&self) -> schemars::Schema;                        // drives UI forms + validation
-    async fn setup(&mut self, ctx: Ctx) -> Result<Vec<EntityDesc>>;
-    async fn call(&self, entity: &EntityId, action: &str, args: Value) -> Result<()>;
-    async fn health(&self) -> Health { Health::Ok }
+pub trait Integration: Send + Sync + 'static {
+    fn domain(&self) -> &'static str;                                   // "ntfy"
+    fn config_schema(&self) -> schemars::Schema;                        // drives validation + UI forms
+    /// Parse config; declare entities and actions. Must not wait on the network.
+    async fn setup(&mut self, ctx: &Ctx, config: &PluginConfig) -> Result<Setup, PluginError>;
+    /// Long-running work (event streams). Supervised: restarted with backoff on Err or panic.
+    async fn run(&self, ctx: Ctx) -> Result<(), PluginError> { ctx.cancelled().await; Ok(()) }
+    /// Handle an action declared in Setup; returns the action's response data.
+    async fn call(&self, ctx: &Ctx, call: ActionCall) -> Result<serde_json::Value, PluginError>;
 }
-// Ctx: publish(state), events(), secrets(), http(), mqtt(), store(), schedule(), serial()
+// PluginConfig { path, text, redact }: raw YAML text, so each plugin parses its own config
+//   and errors carry file:line with secrets redacted.
+// Ctx today: domain(), publish(state), set_health(), http(), now(), cancelled().
+// Still to come as plugins need them: events(), store(), schedule(), mqtt(), serial().
 ```
 
 The plugin API crate follows semver, with a stability promise from 1.0. Entity types to start with: `switch`, `binary_sensor`, `sensor`, `select`, `button`, `light`, `fan`, `climate`, `cover`, `lock`, `alarm_control_panel`, `media_player`, `notify`.
@@ -191,11 +200,13 @@ The plugin API crate follows semver, with a stability promise from 1.0. Entity t
 ### 5.5 Repository layout
 ```
 lar/
-  crates/  lar-core  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-platform  lar (bin)
+  crates/  lar-core  lar-config  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-platform  lar (bin)
            lar-zwave  (Project Z, standalone-usable)   lar-airplay  (Project A, standalone-usable)
   plugins/ home_connect  lg_thinq  pushover  ntfy  alarm  zwave  hue  lutron_caseta  dyson
            nest_sdm  smartthings  presence_lan  mqtt  homeassistant  announcer
-  tools/   ha-import  zwave-cli  airplay-cli
+  tools/   ha-import  zwave-cli  airplay-cli  mock-ntfy (test server)
+  xtask/   size · idle · startup · cross · budgets (the CI footprint gate)
+  bench/   BASELINE.md · results/
   docs/    (mdBook)
 ```
 
@@ -203,14 +214,15 @@ lar/
 | Need | Crate | Status |
 |---|---|---|
 | async runtime | `tokio` | active |
-| TLS | `rustls` (`ring` backend) | active |
-| YAML | `serde-saphyr` | active. `serde_yaml` is deprecated and `serde_yml` is unmaintained. |
+| TLS | `rustls` (`ring` backend) | active. Platform verifier on macOS; `webpki-roots` on Linux, since the platform verifier fails without a CA bundle. |
+| HTTP client | `reqwest` 0.13 (`rustls-no-provider` + `ring`, no default features) | active. Phase 0 choice. |
+| YAML | `serde-saphyr` (`deserialize` only) | active. `serde_yaml` is deprecated and `serde_yml` is unmaintained. Handles tagged triggers and line numbers; `!secret` is a text pre-pass. |
 | time, DST | `jiff` | active |
 | templates | `minijinja` | active |
 | MQTT client and embeddable broker | `rumqttc` / `rumqttd` | active. The broker can replace the Mosquitto add-on. |
 | mDNS | `mdns-sd` | active |
 | HTTP server | `axum` | active |
-| storage | `rusqlite` (or `redb`) | active |
+| storage | `rusqlite` (bundled, trimmed) | active. Phase 0 kept it over `redb` (X2). |
 | config schemas | `schemars` | active |
 | embedded UI assets | `rust-embed` | active |
 | service install | `service-manager` | active |
@@ -232,7 +244,7 @@ Each of Jim's phases is done when it **works once on its own**; after that we ke
 
 | Phase | Scope | Size | Exit criterion |
 |---|---|---|---|
-| **0. Spike** | Workspace, release profile, minimal state machine, scheduler, one HTTP plugin. Measure the real footprint on the M1 and a Pi. | S | Baseline numbers published; budgets in §3 confirmed or revised |
+| **0. Spike** | Workspace, release profile, minimal state machine, scheduler, one HTTP plugin. Measure the real footprint on the M1 and a Pi. | S | Baseline numbers published; budgets in §3 confirmed or revised. **Done 2026-11-08 on the M1** ([`bench/BASELINE.md`](bench/BASELINE.md)). Still owed: a run on a Pi, and proving the CI gate once the GitHub repo exists. |
 | **1. Midnight tasks on Lar** | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
 | **2. Dyson** | `dyson` plugin (§4.2); Wakeup moves to Lar, plus Bedtime's heater steps | M | Both run once on Lar; then keep an eye on them |
 | **3. Comfort + presence + HomeKit** | `hue`, `lutron_caseta`, `nest_sdm`, `smartthings`, `presence_lan`, `lar-hap`; the rest of §4.3 moves over and HA's copies are turned off | L | Each automation runs once on Lar; devices, including the Dysons, show up in Apple Home |

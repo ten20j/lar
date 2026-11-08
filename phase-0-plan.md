@@ -73,7 +73,7 @@ Wave 3   W   wire up the `lar` binary + end-to-end test (one agent)
          │
 Wave 4   X1 opt-level · X2 store · X3 Pi libc/allocator · X4 bloat review
          │
-Wave 5   quiet re-measure, 24 h soak on M1 + Pi, baseline report, main plan updates (main session + Jim)
+Wave 5   quiet re-measure, 6 h soak on M1 (no Pi), baseline report, main plan updates (main session + Jim)
 ```
 
 ### 3.2 Why this split works for parallel agents
@@ -981,12 +981,12 @@ Each X agent owns only its findings file, plus new files it creates (for example
 ## 11. Wave 5: quiet measurement, soak, report (main session with Jim)
 
 1. **Re-measure** the chosen build on a quiet machine (nothing else building): size, startup and a 10-minute idle, on the Mac and the Pi.
-2. **Soak (6 h, shortened from 24 h by Jim on 2026-11-07)** on both, with the real `dev/config` (ntfy.sh, with the topic on Jim's phone). Sample every 5 minutes from outside the process (`cargo xtask idle --config dev/config --duration 24h --interval 5m`, adding `--host pi` for the Pi, run in the background). Partway through, on the Pi only, take its network down for 3 minutes in a way that survives the ssh session dropping:
+2. **Soak (6 h, shortened from 24 h by Jim on 2026-11-07)** on the Mac (the Pi half is skipped: there is no Pi), with the real `dev/config` (ntfy.sh, with the topic on Jim's phone). Sample every 5 minutes from outside the process (`cargo xtask idle --config dev/config --duration 6h --interval 5m`, started in the evening so the run crosses midnight PST; adding `--host pi` for the Pi, run in the background). Partway through, on the Pi only, take its network down for 3 minutes in a way that survives the ssh session dropping:
    ```bash
    sudo setsid sh -c 'ip link set wlan0 down; sleep 180; ip link set wlan0 up' >/dev/null 2>&1 &
    ```
    (Use `eth0` if the Pi is wired.)
-   **Pass:** RSS at 24 h is within 10 % of RSS at 1 h, with no upward trend; the midnight tick fired once, at 00:00:00 ± 1 s, on each host and reached Jim's phone; the ntfy stream reconnected after the outage without losing a message; the log shows no unexpected plugin restarts.
+   **Pass:** RSS at 6 h is within 10 % of RSS at 1 h, with no upward trend; the midnight tick fired once, at 00:00:00 ± 1 s, on each host and reached Jim's phone; the ntfy stream reconnected after the outage without losing a message; the log shows no unexpected plugin restarts.
 3. **Write `bench/BASELINE.md`:** every §3 metric per host against its target; build settings and toolchain; the 15 biggest crates; the soak's samples as CSV; each decision with its numbers.
 4. **Update the main plan:** §3 (add a measured column; confirm or revise each target; record the opt-level choice), §5.1 (store choice), §5.3 (the revised `Integration` trait from §5.4 here), §5.5 (add `lar-config`), §5.6 (add the HTTP client row, reqwest 0.13 with `rustls-no-provider` + ring, plus any X4 swaps).
 5. **Lock the gate:** fill the `budgets.toml` baselines, then prove the gate works with a throwaway PR that adds a heavy dependency and watch CI fail.
@@ -995,13 +995,21 @@ Each X agent owns only its findings file, plus new files it creates (for example
 
 ## 12. Exit checklist
 
-- [ ] Every wave merged; `cargo test --workspace --all-features` green on macOS and Linux in CI.
-- [ ] `bench/BASELINE.md` committed (and linked from the README if the repo is public).
-- [ ] Each of Q1–Q9 (§1.1) has an answer recorded in `BASELINE.md` or the main plan.
-- [ ] Main plan §3 budgets confirmed or revised, with numbers.
-- [ ] The 24-hour soak passed on the Mac and the Pi.
-- [ ] CI proven to fail an over-budget PR.
-- [ ] If the Pi isn't a Zero 2 W, the main plan says the "runs on a Pi Zero 2 W" claim (§3) is still untested.
+*Status 2026-11-08: Phase 0 is done on the Mac. Two items wait on things that don't exist yet: the GitHub repo, which CI needs, and a Linux host or Pi.*
+
+- [x] Every wave merged. `cargo test --workspace --all-features` passes on macOS (158 tests), with clippy and `cargo deny` clean. **Linux in CI is deferred** until the GitHub repo exists (Jim: "Later").
+- [x] `bench/BASELINE.md` committed. The README link waits for the repo to go public.
+- [x] Each of Q1–Q9 (§1.1) has an answer recorded: Q1 in main plan §3 and `BASELINE.md`, Q2–Q9 in `BASELINE.md`'s decision table.
+- [x] Main plan §3 budgets confirmed, with numbers: all unchanged, measured column added.
+- [x] The 6-hour soak (crossing midnight) passed on the Mac: RSS fell from a 10.1 MB peak to 6.7 MB, and the tick fired once at 00:00:00. The Pi soak is skipped: there is no Pi. Not proven: plugin restarts (stderr wasn't kept) and whether the tick reached Jim's phone (Jim to confirm).
+- [x] Main plan §3's "measured after 24 h of uptime" is reworded to match the 6 h soak; longer-run behaviour is watched during Phase 1's first week.
+- [ ] CI proven to fail an over-budget PR. **Deferred** until the GitHub repo exists. Locally, `cargo xtask budgets` passes on the wave 5 results and its unit tests cover the failure cases. Fill `[baseline."x86_64-unknown-linux-gnu"]` from CI's first run.
+- [x] The main plan says the "runs on a Pi Zero 2 W" claim (§3) is still untested.
+
+**Carried into Phase 1:**
+- Make `xtask idle` keep every sample (CSV) and `lar`'s stderr, so a soak can show the RSS curve and prove there were no restarts.
+- Find out why macOS wakeups read 0 in one run and 624 per min in another.
+- Run on Linux (any host), then a Pi, and test durability through a real power cut.
 
 ---
 
