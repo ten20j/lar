@@ -331,8 +331,81 @@ async fn call_inner(hub: Hub, path: String, body: Value) -> Result<(), Fail> {
 
 /// `lar states [prefix] [--attributes]`: entity states from the running hub.
 pub fn states(client: &ClientArgs, prefix: Option<&str>, attributes: bool) -> ExitCode {
-    let _ = (client, prefix, attributes);
-    todo!("card CS")
+    finish(connect(client).and_then(|hub| block_on(states_inner(hub, prefix, attributes))))
+}
+
+async fn states_inner(hub: Hub, prefix: Option<&str>, attributes: bool) -> Result<(), Fail> {
+    let all = hub.get_json("/api/states").await?;
+    let matches = filter_states(&all, prefix);
+    if matches.is_empty() {
+        return Err(Fail::Failed(format!(
+            "no entity matches {}",
+            prefix.unwrap_or("")
+        )));
+    }
+    // One match is almost always a lookup of its details.
+    let with_attributes = attributes || matches.len() == 1;
+    print!(
+        "{}",
+        format_states(&matches, with_attributes, &jiff::tz::TimeZone::system())
+    );
+    Ok(())
+}
+
+/// The states whose entity id, or object id, starts with `prefix`, sorted by id.
+fn filter_states<'a>(all: &'a Value, prefix: Option<&str>) -> Vec<&'a Value> {
+    let prefix = prefix.unwrap_or("");
+    let mut matches: Vec<&Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| {
+            let id = text(s, "entity_id").unwrap_or("");
+            let object_id = id.split_once('.').map_or(id, |(_, o)| o);
+            id.starts_with(prefix) || object_id.starts_with(prefix)
+        })
+        .collect();
+    matches.sort_by_key(|s| text(s, "entity_id").unwrap_or(""));
+    matches
+}
+
+/// Aligned columns (entity, state, last changed), each entity's attributes below it if asked.
+fn format_states(matches: &[&Value], attributes: bool, tz: &jiff::tz::TimeZone) -> String {
+    let id_width = matches
+        .iter()
+        .map(|s| text(s, "entity_id").unwrap_or("").chars().count())
+        .max()
+        .unwrap_or(0);
+    let state_width = matches
+        .iter()
+        .map(|s| text(s, "state").unwrap_or("").chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for s in matches {
+        let raw = text(s, "last_changed").unwrap_or("");
+        let changed = match raw.parse::<jiff::Timestamp>() {
+            Ok(t) => t
+                .to_zoned(tz.clone())
+                .strftime("%Y-%m-%d %H:%M:%S")
+                .to_string(),
+            Err(_) => raw.to_owned(),
+        };
+        let _ = writeln!(
+            out,
+            "{:id_width$}  {:state_width$}  {changed}",
+            text(s, "entity_id").unwrap_or(""),
+            text(s, "state").unwrap_or(""),
+        );
+        if attributes {
+            let attrs = s.get("attributes").cloned().unwrap_or(Value::Null);
+            let pretty = serde_json::to_string_pretty(&attrs).unwrap_or_default();
+            for line in pretty.lines() {
+                let _ = writeln!(out, "    {line}");
+            }
+        }
+    }
+    out
 }
 
 /// `lar status`: plugins, automations and the entity count.
