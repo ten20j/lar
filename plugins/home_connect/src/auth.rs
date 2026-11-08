@@ -318,6 +318,26 @@ impl Inner {
                     )));
                     return;
                 }
+                // A rejected client or grant can never succeed by retrying; say why and stop.
+                Err(e)
+                    if matches!(
+                        e.key.as_str(),
+                        "invalid_client"
+                            | "unauthorized_client"
+                            | "invalid_grant"
+                            | "invalid_request"
+                    ) =>
+                {
+                    warn!(key = %e.key, status = e.status, "sign-in rejected; giving up");
+                    let hint = if e.key == "invalid_client" {
+                        "Home Connect rejected the client id or secret; check both on \
+                         developer.home-connect.com, save them again, then press Connect"
+                    } else {
+                        "Home Connect rejected the sign-in; press Connect again"
+                    };
+                    ctx.set_health(Health::Down(format!("not signed in: {hint} ({})", e.key)));
+                    return;
+                }
                 Err(e) => warn!(key = %e.key, status = e.status, "sign-in poll failed; retrying"),
             }
         }
