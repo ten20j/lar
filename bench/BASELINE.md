@@ -19,16 +19,28 @@
 | Graceful shutdown | 18 ms | n/a | |
 | 6 h soak (RSS p50 / max / last) | **6.7 / 10.1 / 6.7 MB**, CPU 0.001 %, 3 threads | RSS flat over the run | Pass (see below) |
 
-## Linux (cross-built, size only)
+## Linux
 
-No Linux host or Raspberry Pi was available, so these binaries were built and checked with `file` but never run. From experiment X3, measured at `opt-level = "s"` before the wave 4 changes, so the shipped sizes are smaller:
+**x86_64, measured in CI** (GitHub `ubuntu-latest` runner, [run 42475307009](https://github.com/ten20j/lar/actions/runs/42475307009), 2026-11-08). The workload is `dev/ci-config` against the local plain-HTTP `mock-ntfy`, so there's no TLS. This is the first time Lar has run on Linux.
+
+| Metric | Measured |
+|---|---|
+| Binary size, stripped (glibc, default features) | 5.71 MB |
+| Idle RSS (60 s, p50) | 7.66 MB (PSS 5.69 MB) |
+| Idle CPU | 0.000 % |
+| Threads | 2 |
+| Wakeups (context switches) | 1.0 per min |
+| Startup to READY (p50 / p95, 20 runs) | 5 ms / 5 ms |
+| Graceful shutdown | 6 ms |
+
+**Cross-built sizes from the same run** (`opt-level = "z"`, `webpki-roots`), checked but not run, since there's no ARM Linux host or Pi:
 
 | Target | Size |
 |---|---|
-| aarch64, static musl + webpki-roots (recommended) | 5.99 MB |
-| aarch64, glibc 2.36 + webpki-roots | 6.10 MB |
-| armv7, glibc 2.36 + webpki-roots | 5.79 MB |
-| x86_64, static musl + webpki-roots | 6.51 MB |
+| aarch64, static musl (recommended for the Pi) | 5.08 MB |
+| aarch64, glibc 2.36 | 5.20 MB |
+| armv7, glibc 2.36 | 4.86 MB |
+| x86_64, static musl | 5.76 MB |
 
 ## Decisions Phase 0 made
 
@@ -48,7 +60,7 @@ No Linux host or Raspberry Pi was available, so these binaries were built and ch
 
 - **TLS adds most of the early idle memory.** The same binary idled at about 5 MB RSS against a local plain-HTTP mock (X2), versus 10 MB in the first 10 minutes with a live TLS stream to ntfy.sh. Over the 6 h soak it settled at 6.7 MB, so much of that gap is startup and handshake memory that macOS later reclaims.
 - **Wakeups on macOS are unreliable:** 0 per min in the 10-minute run, 623.8 per min over the 6 h soak. The sampler, not `lar`, is the likely problem.
-- **Still owed:** any run on Linux, the Pi Zero 2 W claim, power-loss durability (the crash test kills the process, not the power), and CI (no GitHub repo yet).
+- **Still owed:** a run on ARM Linux, the Pi Zero 2 W claim, and power-loss durability (the crash test kills the process, not the power).
 
 ## 6 h soak
 

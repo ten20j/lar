@@ -19,29 +19,30 @@ max_growth_pct = 3
 # aarch64-apple-darwin: wave 5 quiet run on Jim's M1 (bench/BASELINE.md). The RSS is the
 # 10-minute `cargo xtask idle --config dev/config` p50 (live TLS to ntfy.sh), so compare
 # like with like; the 6 h soak settled lower, at 6.7 MB.
-# x86_64-unknown-linux-gnu is what CI measures (ubuntu-latest, dev/ci-config against
-# mock-ntfy). Fill it from the first CI run once the GitHub repo exists.
-# The other Linux targets have never been run (no Linux host or Pi yet).
+# Linux: CI run 42475307009 (2026-11-08). x86_64-unknown-linux-gnu is what the footprint job
+# measures and gates (ubuntu-latest, default features, dev/ci-config against mock-ntfy).
+# The other Linux sizes come from the cross job (with `webpki-roots`); they are recorded but
+# not gated, and their idle memory is unmeasured (no Linux ARM host or Pi yet).
 [baseline."aarch64-apple-darwin"]
 binary_bytes = 4_372_576
 idle_rss_bytes = 10_027_008
 
 [baseline."aarch64-unknown-linux-gnu"]
-binary_bytes = 0
+binary_bytes = 5_199_392
 idle_rss_bytes = 0
 
 [baseline."aarch64-unknown-linux-musl"]
-binary_bytes = 0
+binary_bytes = 5_077_232
 idle_rss_bytes = 0
 
 [baseline."armv7-unknown-linux-gnueabihf"]
-binary_bytes = 0
+binary_bytes = 4_863_756
 idle_rss_bytes = 0
 
 [baseline."x86_64-unknown-linux-gnu"]
-binary_bytes = 0
-idle_rss_bytes = 0
+binary_bytes = 5_709_448
+idle_rss_bytes = 7_659_520
 
 [baseline."x86_64-unknown-linux-musl"]
-binary_bytes = 0
+binary_bytes = 5_764_912
 idle_rss_bytes = 0
