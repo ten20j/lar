@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use async_trait::async_trait;
 use jiff::tz::TimeZone;
-use lar_config::Step;
+use lar_config::{Step, StepKind};
 use lar_core::{ActionDispatcher, Bus, Clock, StateReader};
-use lar_plugin_api::{BoxFuture, Redactor, StepTrace};
+use lar_plugin_api::{BoxFuture, Redactor, StepResult, StepTrace};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -46,7 +46,6 @@ pub struct Executor {
     /// The shared dependencies.
     pub deps: ExecDeps,
     // Set once at startup, after the runner exists; weak so the runner and executor can't leak each other.
-    #[allow(dead_code)]
     scripts: OnceLock<Weak<dyn ScriptHost>>,
 }
 
@@ -68,17 +67,120 @@ impl Executor {
     /// Runs `steps` in order inside `scope`. `path` prefixes each step's trace path.
     pub fn run_sequence<'a>(
         self: &'a Arc<Self>,
-        _steps: &'a [Step],
-        _scope: &'a mut Scope,
-        _path: &'a str,
+        steps: &'a [Step],
+        scope: &'a mut Scope,
+        path: &'a str,
     ) -> BoxFuture<'a, Result<Flow, StepError>> {
-        Box::pin(async move { not_yet::<Result<Flow, StepError>>("card X0") })
+        Box::pin(async move {
+            for (i, step) in steps.iter().enumerate() {
+                let step_path = format!("{path}/{i}");
+                if let Some(flow) = self.run_one(step, scope, &step_path).await? {
+                    return Ok(flow);
+                }
+            }
+            Ok(Flow::Next)
+        })
+    }
+
+    /// Runs one step and records its trace. `Ok(Some(flow))` means the sequence ends with that flow.
+    async fn run_one(
+        self: &Arc<Self>,
+        step: &Step,
+        scope: &mut Scope,
+        path: &str,
+    ) -> Result<Option<Flow>, StepError> {
+        let kind = kind_name(&step.kind);
+        let started = self.deps.clock.now();
+        let record = |scope: &Scope, summary: &str, result: StepResult| {
+            let ms = self
+                .deps
+                .clock
+                .now()
+                .duration_since(started)
+                .as_millis()
+                .max(0);
+            scope.trace.push(StepTrace {
+                path: path.to_owned(),
+                kind: kind.to_owned(),
+                summary: self.clip(summary),
+                started,
+                duration_ms: u64::try_from(ms).unwrap_or(u64::MAX),
+                result,
+            });
+        };
+        if scope.cancel.is_cancelled() {
+            record(scope, "", StepResult::Failed("cancelled".into()));
+            return Err(StepError::Cancelled);
+        }
+        if !step.enabled {
+            record(scope, "disabled", StepResult::Skipped);
+            return Ok(None);
+        }
+        let out = match &step.kind {
+            StepKind::Call { .. } => call::run(self, step, scope, path).await,
+            StepKind::Delay(_) => delay::run(self, step, scope, path).await,
+            StepKind::WaitTemplate { .. } => wait::run(self, step, scope, path).await,
+            StepKind::Repeat { .. } => repeat::run(self, step, scope, path).await,
+            StepKind::If { .. } => if_::run(self, step, scope, path).await,
+            StepKind::Parallel(_) => parallel::run(self, step, scope, path).await,
+            StepKind::Stop { .. } => stop::run(self, step, scope, path).await,
+            StepKind::Condition(_) => condition::run(self, step, scope, path).await,
+        };
+        match out {
+            Ok((Flow::Next, summary)) => {
+                record(scope, &summary, StepResult::Ok);
+                Ok(None)
+            }
+            Ok((flow @ Flow::Stop { .. }, summary)) => {
+                record(scope, &summary, StepResult::Ok);
+                Ok(Some(flow))
+            }
+            Err(StepError::Failed(e)) => {
+                let e = self.deps.redact.apply(&e);
+                if step.continue_on_error {
+                    record(scope, "", StepResult::ErrorContinued(e));
+                    Ok(None)
+                } else {
+                    record(scope, "", StepResult::Failed(e.clone()));
+                    Err(StepError::Failed(e))
+                }
+            }
+            Err(StepError::Cancelled) => {
+                record(scope, "", StepResult::Failed("cancelled".into()));
+                Err(StepError::Cancelled)
+            }
+        }
+    }
+
+    /// Redacts secrets, then caps the text at 300 characters for the trace.
+    fn clip(&self, s: &str) -> String {
+        let s = self.deps.redact.apply(s);
+        if s.chars().count() <= SUMMARY_MAX {
+            return s;
+        }
+        let mut out: String = s.chars().take(SUMMARY_MAX - 1).collect();
+        out.push('…');
+        out
     }
 }
 
-/// Stands in for a body that another card writes, with the right return type.
-pub(crate) fn not_yet<T>(card: &'static str) -> T {
-    todo!("{card}")
+/// Longest trace summary, in characters.
+const SUMMARY_MAX: usize = 300;
+/// Most entries a run's trace keeps before it says it was truncated.
+const TRACE_MAX: usize = 500;
+
+/// The `kind` string of a step in traces.
+fn kind_name(k: &StepKind) -> &'static str {
+    match k {
+        StepKind::Call { .. } => "call",
+        StepKind::Delay(_) => "delay",
+        StepKind::WaitTemplate { .. } => "wait_template",
+        StepKind::Repeat { .. } => "repeat",
+        StepKind::If { .. } => "if",
+        StepKind::Parallel(_) => "parallel",
+        StepKind::Stop { .. } => "stop",
+        StepKind::Condition(_) => "condition",
+    }
 }
 
 /// The mutable state of one run, or of one nested sequence inside it.
@@ -111,11 +213,21 @@ pub struct Trace(Arc<Mutex<Vec<StepTrace>>>);
 
 impl Trace {
     /// Appends one entry.
+    /// Past 500 entries one "trace truncated" entry is added and the rest are dropped.
     pub fn push(&self, t: StepTrace) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(t);
+        let mut v = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match v.len().cmp(&TRACE_MAX) {
+            std::cmp::Ordering::Less => v.push(t),
+            std::cmp::Ordering::Equal => v.push(StepTrace {
+                path: t.path,
+                kind: "trace".into(),
+                summary: "trace truncated".into(),
+                started: t.started,
+                duration_ms: 0,
+                result: StepResult::Skipped,
+            }),
+            std::cmp::Ordering::Greater => {}
+        }
     }
 
     /// A copy of everything recorded so far, in execution order.
@@ -172,7 +284,6 @@ pub(crate) type StepOut = Result<(Flow, String), StepError>;
 mod tests {
     use super::*;
     use jiff::Timestamp;
-    use lar_plugin_api::StepResult;
 
     fn entry(path: &str) -> StepTrace {
         StepTrace {
