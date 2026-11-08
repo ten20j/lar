@@ -141,9 +141,11 @@ pub fn parse_top(text: &str, pid: u32) -> Option<(u64, u32)> {
             .is_some_and(|f| f.parse::<u32>().ok() == Some(pid))
     })?;
     let mut cols = row.split_whitespace().skip(1);
-    // Counts can carry a trailing `+` or `-` marker in top output.
+    // Counts can carry a trailing `+` or `-` marker in top output, and in accumulative mode
+    // the thread column can read `total/running`.
     let idlew = cols.next()?.trim_end_matches(['+', '-']).parse().ok()?;
-    let threads = cols.next()?.trim_end_matches(['+', '-']).parse().ok()?;
+    let th = cols.next()?.split('/').next()?;
+    let threads = th.trim_end_matches(['+', '-']).parse().ok()?;
     Some((idlew, threads))
 }
 
@@ -204,8 +206,12 @@ fn sample_macos(pid: u32) -> Result<Sample> {
     let (rss_bytes, cpu) = parse_ps(&ps).context("cannot parse ps output")?;
     let phys =
         run_text(Command::new("footprint").args(["-p", &p])).and_then(|t| parse_footprint(&t));
-    // `-l 2` because the first top sample has no deltas; the second covers one `-s` interval.
+    // `-c a` (accumulative) makes the second sample count events since top launched, about
+    // one `-s` interval. top's default mode prints absolute counters since the process
+    // started, which the old code scaled as if they were a per-second rate (card Q finding).
     let top = run_text(Command::new("top").args([
+        "-c",
+        "a",
         "-l",
         "2",
         "-s",
@@ -614,6 +620,7 @@ mod tests {
         assert_eq!((w, th), (0, 1));
         assert_eq!(parse_top(TOP, pid + 1), None);
         assert_eq!(parse_top("PID    IDLEW #TH\n7  12+ 4\n", 7), Some((12, 4)));
+        assert_eq!(parse_top("PID IDLEW #TH\n7 0 4/2\n", 7), Some((0, 4)));
     }
 
     #[test]

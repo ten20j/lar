@@ -36,16 +36,56 @@ pub fn run(args: &crate::IdleArgs) -> Result<()> {
     let bin = sample::build_lar(&ws, &spec)?;
     let _lock = sample::measure_lock(&ws)?;
 
-    let mut child = Command::new(&bin)
-        .arg("serve")
-        .arg("--config")
-        .arg(&args.config)
+    let mut cmd = Command::new(&bin);
+    cmd.arg("serve").arg("--config").arg(&args.config);
+    let run = run_child(cmd, duration, warmup, interval);
+    if let Err(e) = &run {
+        eprintln!("error: {e:#}");
+    }
+    let run = run?;
+
+    let mut idle = summarize(&run.samples).context("no samples were taken")?;
+    idle.shutdown_ms = run.shutdown_ms;
+    let mut report = sample::new_report(&ws, Kind::Idle, &spec);
+    report.idle = Some(idle.clone());
+    let json = sample::write_report(&ws, &report)?;
+    let csv = json.with_extension("samples.csv");
+    std::fs::write(&csv, samples_csv(&run.samples))?;
+    let log = json.with_extension("stderr.log");
+    std::fs::write(&log, &run.stderr)?;
+    eprintln!("wrote {}\nwrote {}", csv.display(), log.display());
+    print_table(&idle);
+    Ok(())
+}
+
+/// Everything one run of the child produced.
+struct Run {
+    samples: Vec<Sample>,
+    shutdown_ms: u64,
+    /// The child's stderr, captured whole.
+    stderr: Vec<u8>,
+}
+
+/// Starts `cmd` (stdout and stderr piped), waits for READY, samples it, then stops it with
+/// SIGTERM. On failure the captured stderr is printed so the cause isn't lost.
+fn run_child(
+    mut cmd: Command,
+    duration: Duration,
+    warmup: Duration,
+    interval: Duration,
+) -> Result<Run> {
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| format!("starting {}", bin.display()))?;
-
+        .with_context(|| format!("starting {cmd:?}"))?;
+    let err_pipe = child.stderr.take().context("no stderr pipe")?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut { err_pipe }, &mut buf);
+        buf
+    });
     let outcome = measure(&mut child, duration, warmup, interval);
     let shutdown = match &outcome {
         Ok(_) => terminate(&mut child),
@@ -55,16 +95,52 @@ pub fn run(args: &crate::IdleArgs) -> Result<()> {
             Ok(0)
         }
     };
-    let samples = outcome?;
-    let shutdown_ms = shutdown?;
+    let stderr = reader.join().unwrap_or_default();
+    let (samples, shutdown_ms) = match (outcome, shutdown) {
+        (Ok(s), Ok(ms)) => (s, ms),
+        (Err(e), _) | (_, Err(e)) => {
+            if !stderr.is_empty() {
+                eprintln!("lar stderr:\n{}", String::from_utf8_lossy(&stderr));
+            }
+            return Err(e);
+        }
+    };
+    Ok(Run {
+        samples,
+        shutdown_ms,
+        stderr,
+    })
+}
 
-    let mut idle = summarize(&samples).context("no samples were taken")?;
-    idle.shutdown_ms = shutdown_ms;
-    let mut report = sample::new_report(&ws, Kind::Idle, &spec);
-    report.idle = Some(idle.clone());
-    sample::write_report(&ws, &report)?;
-    print_table(&idle);
-    Ok(())
+/// One CSV row per sample: seconds since the first sample, RSS, CPU over the previous
+/// interval (empty on the first row), threads, wakeups per minute (empty if unmeasured).
+fn samples_csv(samples: &[Sample]) -> String {
+    let mut out = String::from("t_s,rss_bytes,cpu_pct,threads,wakeups\n");
+    let Some(first) = samples.first() else {
+        return out;
+    };
+    for (i, s) in samples.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|j| &samples[j]);
+        let dt = prev.map_or(0.0, |p| s.at.duration_since(p.at).as_secs_f64());
+        let cpu = match (prev.and_then(|p| p.cpu_secs), s.cpu_secs) {
+            (Some(a), Some(b)) if dt > 0.0 => format!("{:.4}", (b - a).max(0.0) / dt * 100.0),
+            _ => String::new(),
+        };
+        let wake = match (prev.and_then(|p| p.ctxt_switches), s.ctxt_switches) {
+            (Some(a), Some(b)) if dt > 0.0 => Some(b.saturating_sub(a) as f64 / dt * 60.0),
+            _ => s.wakeups_per_min,
+        };
+        let cell = |v: Option<String>| v.unwrap_or_default();
+        out.push_str(&format!(
+            "{:.3},{},{},{},{}\n",
+            s.at.duration_since(first.at).as_secs_f64(),
+            s.rss_bytes,
+            cpu,
+            cell(s.threads.map(|t| t.to_string())),
+            cell(wake.map(|w| format!("{w:.1}"))),
+        ));
+    }
+    out
 }
 
 /// Waits for READY, warms up, then samples until the duration is up.
@@ -223,6 +299,50 @@ mod tests {
             ctxt_switches: None,
             wakeups_per_min: Some(30.0),
         }
+    }
+
+    #[test]
+    fn csv_columns_and_rows() {
+        let t0 = Instant::now();
+        let samples = [s(t0, 0, 100, 1.0), s(t0, 10, 300, 1.1), s(t0, 20, 200, 1.2)];
+        let csv = samples_csv(&samples);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines[0], "t_s,rss_bytes,cpu_pct,threads,wakeups");
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[1], "0.000,100,,2,30.0");
+        assert_eq!(lines[2], "10.000,300,1.0000,2,30.0");
+        assert!(lines.iter().all(|l| l.split(',').count() == 5));
+        assert_eq!(samples_csv(&[]).lines().count(), 1);
+    }
+
+    #[test]
+    fn stub_child_is_sampled_and_stderr_captured() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "echo READY 0; echo stub-oops >&2; exec sleep 60"]);
+        let run = run_child(
+            cmd,
+            Duration::from_secs(1),
+            Duration::ZERO,
+            Duration::from_millis(500),
+        )
+        .unwrap();
+        assert_eq!(run.samples.len(), 3);
+        assert_eq!(String::from_utf8_lossy(&run.stderr), "stub-oops\n");
+        let csv = samples_csv(&run.samples);
+        assert_eq!(csv.lines().count(), 4);
+    }
+
+    #[test]
+    fn early_exit_is_an_error() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "echo boom >&2; exit 3"]);
+        let r = run_child(
+            cmd,
+            Duration::from_secs(1),
+            Duration::ZERO,
+            Duration::from_secs(1),
+        );
+        assert!(r.is_err());
     }
 
     #[test]
