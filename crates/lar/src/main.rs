@@ -56,6 +56,10 @@ enum Command {
 
 fn main() -> ExitCode {
     let started = Instant::now();
+    // GATE PROOF ONLY: pull the full regex engine into the binary so the footprint gate trips.
+    if let Ok(pat) = std::env::var("LAR_GATE_PROOF") {
+        let _ = regex::Regex::new(&pat).map(|r| r.is_match("lar"));
+    }
     match Cli::parse().command {
         Command::Serve {
             config,

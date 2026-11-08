@@ -29,6 +29,7 @@ lar-plugin-ntfy = { workspace = true, optional = true }
 lar-store.workspace = true
 mimalloc = { workspace = true, optional = true }
 reqwest.workspace = true
+regex = "1"   # GATE PROOF ONLY: deliberately heavy, never merge
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
