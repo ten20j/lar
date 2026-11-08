@@ -1,0 +1,4 @@
+# Fake credentials for CI, pointed at `mock-cloud`. The plugin stays signed out, which is fine for footprint.
+client_id: ci-client-id
+client_secret: ci-client-secret
+api_base: http://127.0.0.1:18081/home_connect

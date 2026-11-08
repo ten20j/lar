@@ -83,3 +83,48 @@
 - **Network-outage reconnect:** not tested (that step was Pi-only).
 
 **New observation:** the macOS sampler reported 623.8 wakeups per min over 6 h, against 0 in the 10-minute run. The two numbers can't both be right. The sampler's macOS wakeup reading is unreliable, so treat wakeups as unmeasured until a Linux run counts context switches.
+
+# Phase 1
+
+*Measured 2026-11-08 on Jim's Mac mini (M1, 8 GB, macOS 26.1), nothing else running, `release` profile as above. Raw results (JSON, the new per-sample CSV, `lar`'s stderr log, the bloat table) are in [`results/phase1/`](results/phase1/).*
+
+**Workload:** `dev/ci-config` against local `mock-ntfy` and `mock-cloud` on loopback (plain HTTP, so **no TLS**), with all four plugins configured (ntfy, Home Connect, LG ThinQ, Pushover), the midnight tasks automation and scripts, the REST API, the web UI and the SQLite store. Home Connect stays signed out, as in CI. **Jim's real plugins, connected over TLS, are measured in wave 5**, so these numbers are a floor, not the final footprint.
+
+| Metric | Phase 1 | Phase 0 | §3 target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **5.56 MB** (5,556,544 B) | 4.37 MB | ≤ 15 MB | Under (+1.18 MB, +27 %) |
+| Idle RSS p50 / max / last (10 min) | **4.64 / 6.32 / 5.01 MB** | 10.0 / 10.3 MB | ≤ 20 MB | Under |
+| Physical footprint | 3.41 MB | 3.7 MB | n/a | |
+| Idle CPU | **0.003 %** of one core | 0.000 % | < 0.5 % | Under |
+| Threads | 2 | 3 | n/a | |
+| Wakeups (macOS sampler, fixed by card Q) | 0.0 per min | unreliable | n/a | See [Q-wakeups](findings/Q-wakeups.md) |
+| Startup to READY p50 / p95 (20 runs) | **8 ms / 12 ms** (13.5 ms wall) | 2 / 5 ms | < 1 s | Far under |
+| Graceful shutdown | 11 ms | 18 ms | n/a | |
+
+`cargo xtask budgets` passes on all three result files (ceilings and the 3 % ratchet against the new `budgets.toml` baseline).
+
+**Reading the RSS:** the drop from 10.0 to 4.6 MB is the workload, not an optimisation. Phase 0 had a live TLS stream to ntfy.sh, and the first minutes of TLS cost most of that memory (see Phase 0's notes). This run has none. The per-sample CSV (22 samples) shows RSS rising from 3.2 MB at t=0 to a 6.3 MB peak and settling around 4.6 MB, with no upward trend. Compare with Phase 0 only after wave 5 gives a like-for-like TLS number.
+
+**Binary growth:** +1.18 MB for three plugins, the executor and templates, the API routes and the UI. The 15 biggest crates by `.text` against Phase 0 (KiB):
+
+| Crate | Phase 1 | Phase 0 |
+|---|---|---|
+| [Unknown] | 746.4 | 672.3 |
+| std | 514.7 | 423.3 |
+| minijinja | 268.3 | 264.5 |
+| lar_config | 253.6 | 155.6 |
+| rustls | 201.4 | 202.1 |
+| serde_saphyr | 165.5 | 169.2 |
+| lar_automation | 136.6 | n/a (new) |
+| reqwest | 109.4 | 106.0 |
+| lar_api | 105.4 | 47.6 |
+| lar_plugin_home_connect | 97.2 | n/a (new) |
+| lar (binary) | 96.5 | 46.9 |
+| ring | 89.1 | 88.3 |
+| clap_builder | 81.6 | 80.7 |
+| jiff | 77.4 | 69.2 |
+| tokio | 68.1 | 45.4 |
+
+axum (67.8) is also new. lar_config grew 63 % (the automation, script and condition parser).
+
+**Linux:** the `footprint` CI job now starts `mock-cloud` too and measures the same workload; its first run will fill in the Phase 1 x86_64 numbers, and `budgets.toml`'s Linux baselines still hold Phase 0's until then.

@@ -113,6 +113,21 @@ jobs:
           echo "mock-ntfy did not report LISTENING" >&2
           cat "$RUNNER_TEMP/mock-ntfy.log" >&2
           exit 1
+      # Home Connect stays signed out here, which is fine for footprint.
+      - name: Start mock-cloud
+        run: |
+          cargo build --release -p mock-cloud
+          target/release/mock-cloud --listen 127.0.0.1:18081 \
+            > "$RUNNER_TEMP/mock-cloud.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if grep -q '^LISTENING ' "$RUNNER_TEMP/mock-cloud.log"; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "mock-cloud did not report LISTENING" >&2
+          cat "$RUNNER_TEMP/mock-cloud.log" >&2
+          exit 1
       - name: Size
         run: cargo xtask size | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Idle

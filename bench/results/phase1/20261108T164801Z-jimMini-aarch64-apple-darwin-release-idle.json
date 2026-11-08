@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "idle",
+  "git": {
+    "rev": "cf91057",
+    "dirty": true
+  },
+  "date": "2026-11-08T16:48:01Z",
+  "host": {
+    "name": "jimMini",
+    "os": "macOS 26.1",
+    "arch": "aarch64",
+    "model": null,
+    "mem_bytes": null
+  },
+  "build": {
+    "target": "aarch64-apple-darwin",
+    "profile": "release",
+    "features": [
+      "store-sqlite",
+      "home_connect",
+      "lg_thinq",
+      "pushover",
+      "ntfy",
+      "ui"
+    ],
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "idle": {
+    "duration_s": 600,
+    "rss_bytes": {
+      "p50": 4636672,
+      "max": 6324224,
+      "last": 5013504
+    },
+    "pss_bytes": null,
+    "phys_footprint_bytes": 3408896,
+    "cpu_pct_of_one_core": 0.0033333109700611468,
+    "threads": 2,
+    "wakeups_per_min": 0.0,
+    "shutdown_ms": 11
+  }
+}

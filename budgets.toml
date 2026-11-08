@@ -16,16 +16,16 @@ max_growth_pct = 3
 
 # Baselines per target, for the default features and the release profile.
 # 0 means not measured yet, and the ratchet skips it. Other profiles are not ratcheted.
-# aarch64-apple-darwin: wave 5 quiet run on Jim's M1 (bench/BASELINE.md). The RSS is the
-# 10-minute `cargo xtask idle --config dev/config` p50 (live TLS to ntfy.sh), so compare
-# like with like; the 6 h soak settled lower, at 6.7 MB.
+# aarch64-apple-darwin: Phase 1 card E quiet run on Jim's M1 (bench/BASELINE.md, Phase 1 section): the
+# 10-minute `cargo xtask idle --config dev/ci-config` p50 against local mocks (no TLS, so it is
+# not comparable with Phase 0's 10.0 MB, which had live TLS to ntfy.sh).
 # Linux: CI run 42475307009 (2026-11-08). x86_64-unknown-linux-gnu is what the footprint job
 # measures and gates (ubuntu-latest, default features, dev/ci-config against mock-ntfy).
 # The other Linux sizes come from the cross job (with `webpki-roots`); they are recorded but
 # not gated, and their idle memory is unmeasured (no Linux ARM host or Pi yet).
 [baseline."aarch64-apple-darwin"]
-binary_bytes = 4_372_576
-idle_rss_bytes = 10_027_008
+binary_bytes = 5_556_544
+idle_rss_bytes = 4_636_672
 
 [baseline."aarch64-unknown-linux-gnu"]
 binary_bytes = 5_199_392

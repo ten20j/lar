@@ -1,3 +1,11 @@
 time_zone: America/Los_Angeles
 api:
   listen: 127.0.0.1:8124
+
+# Production monitor (phase-1-plan.md section 11, step 2). Uncomment in the real config and set
+# report_every_run_until to the cutover date plus 7 days. Needs plugins/pushover.yaml.
+# monitor:
+#   notify: notify.pushover
+#   data: {priority: 1}
+#   report_data: {priority: -1}
+#   report_every_run_until: 2026-11-22
