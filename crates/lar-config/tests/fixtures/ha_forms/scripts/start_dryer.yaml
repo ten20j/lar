@@ -1,0 +1,4 @@
+# HA's script.start_dryer (plan section 2.1).
+sequence:
+  - if: [{condition: state, entity_id: binary_sensor.dryer_remote_start, state: "on"}]
+    then: [{action: select.select_option, target: {entity_id: select.dryer_operation}, data: {option: start}}]

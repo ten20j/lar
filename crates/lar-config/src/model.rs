@@ -536,7 +536,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "until card C1"]
     fn automation_parses() {
         let yaml = r#"
 id: spike_tick
