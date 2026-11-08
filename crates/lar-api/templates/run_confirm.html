@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}run {{ a.title }}{% endblock %}
+{% block body %}
+<h1>Run now?</h1>
+<p>This starts real appliances. Run <em>{{ a.title }}</em> now?</p>
+<form method="post" action="/ui/automations/{{ a.id|urlencode }}/run">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">Run {{ a.title }} now</button>
+<a href="/ui/automations/{{ a.id|urlencode }}">Cancel</a>
+</form>
+{% endblock %}

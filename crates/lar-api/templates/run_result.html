@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}run finished{% endblock %}
+{% block body %}
+<h1>{{ r.alias or r.automation }}: run finished</h1>
+{% include "run_detail.html" %}
+<p><a href="/ui/automations/{{ id|urlencode }}">Back to the automation</a></p>
+{% endblock %}
