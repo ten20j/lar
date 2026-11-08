@@ -1,0 +1,16 @@
+# HA's live automation (plan section 2.1), flow-style as the HA UI exports it.
+id: midnight_tasks
+triggers: [{trigger: time, at: "00:00:00", weekday: [sat, sun, mon, tue, wed, thu, fri]}]
+conditions: [{condition: state, entity_id: binary_sensor.adult_is_home, state: ["on"], enabled: false}]
+actions:
+  - action: script.run_dishwasher
+    continue_on_error: true
+  - wait_template: "{{ is_state('sensor.dishwasher_operation_state', 'run') }}"
+    timeout: "00:02:00"
+    continue_on_timeout: true
+  - if: [{condition: template, value_template: "{{ not wait.completed }}"}]
+    then:
+      - action: notify.notify
+        data: {title: "🧼 Dishwasher Error 🫧", message: "Midnight dishwasher start failed. ⚠️ Please check for an open door or authentication issues."}
+  - action: script.start_dryer
+mode: single
