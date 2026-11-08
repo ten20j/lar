@@ -1,0 +1,17 @@
+# Test copy of the budgets.toml format (Phase 0 plan, card I).
+[ceiling]
+binary_bytes = 15_000_000
+idle_rss_bytes = 20_000_000
+idle_cpu_pct_of_one_core = 0.5
+ready_ms = 1000
+
+[ratchet]
+max_growth_pct = 3
+
+[baseline."x86_64-unknown-linux-gnu"]
+binary_bytes = 4_000_000
+idle_rss_bytes = 5_000_000
+
+[baseline."aarch64-apple-darwin"]
+binary_bytes = 0
+idle_rss_bytes = 0

@@ -1,0 +1,31 @@
+======================================================================
+sleep [84308]: 64-bit    Footprint: 785 KB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+ 224 KB        0 B          0 B         10    MALLOC metadata
+ 145 KB        0 B          0 B          1    page table
+ 131 KB        0 B          0 B         36    __DATA_DIRTY
+  56 KB        0 B          0 B        114    unused dyld shared cache area
+  48 KB        0 B          0 B          2    stack
+  37 KB        0 B          0 B         34    __DATA
+  32 KB        0 B          0 B          1    MALLOC_TINY
+  32 KB        0 B          0 B          5    untagged (VM_ALLOCATE)
+  32 KB        0 B          0 B          2    MALLOC_SMALL
+  32 KB        0 B          0 B          2    __TPRO_CONST
+  16 KB        0 B          0 B          1    os_alloc_once
+ 1104 B        0 B          0 B         13    __AUTH
+    0 B      16 KB          0 B         46    __TEXT
+    0 B      16 KB          0 B         43    __DATA_CONST
+    0 B      16 KB          0 B          3    __LINKEDIT
+    0 B        0 B          0 B          1    dyld private memory
+    0 B        0 B          0 B         44    __AUTH_CONST
+    0 B        0 B          0 B          1    mapped file
+    ---        ---          ---        ---    ---
+ 785 KB      48 KB          0 B        361    TOTAL
+
+Auxiliary data:
+    phys_footprint: 801 KB
+    phys_footprint_peak: 833 KB
+

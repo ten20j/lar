@@ -1,0 +1,16 @@
+Name:	lar
+Umask:	0022
+State:	S (sleeping)
+Tgid:	4242
+Ngid:	0
+Pid:	4242
+PPid:	1
+VmPeak:	   21504 kB
+VmSize:	   20480 kB
+VmHWM:	    7424 kB
+VmRSS:	    6912 kB
+RssAnon:	    2048 kB
+RssFile:	    4864 kB
+Threads:	3
+voluntary_ctxt_switches:	1523
+nonvoluntary_ctxt_switches:	12

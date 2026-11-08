@@ -98,6 +98,15 @@ pub struct StartupArgs {
     /// ssh alias to run on instead of this machine.
     #[arg(long)]
     pub host: Option<String>,
+    /// Rust target triple.
+    #[arg(long)]
+    pub target: Option<String>,
+    /// Cargo profile.
+    #[arg(long, default_value = "release")]
+    pub profile: String,
+    /// Comma-separated cargo features.
+    #[arg(long)]
+    pub features: Option<String>,
 }
 
 /// Flags for `cargo xtask cross`.

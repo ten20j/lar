@@ -1,0 +1,6 @@
+00400000-7ffc1e9f2000 ---p 00000000 00:00 0                        [rollup]
+Rss:                6912 kB
+Pss:                5120 kB
+Pss_Dirty:          2048 kB
+Shared_Clean:       3000 kB
+Private_Dirty:      2048 kB
