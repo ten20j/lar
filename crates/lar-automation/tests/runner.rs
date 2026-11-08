@@ -655,7 +655,6 @@ async fn script_call_traces_under_the_callers_path() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "needs card XA's stop step; remove the ignore once it merges"]
 async fn script_stop_lets_the_caller_continue() {
     let stop = Step {
         alias: None,
