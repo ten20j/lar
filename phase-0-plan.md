@@ -1001,7 +1001,7 @@ Each X agent owns only its findings file, plus new files it creates (for example
 - [x] `bench/BASELINE.md` committed. The README link waits for the repo to go public.
 - [x] Each of Q1–Q9 (§1.1) has an answer recorded: Q1 in main plan §3 and `BASELINE.md`, Q2–Q9 in `BASELINE.md`'s decision table.
 - [x] Main plan §3 budgets confirmed, with numbers: all unchanged, measured column added.
-- [x] The 6-hour soak (crossing midnight) passed on the Mac: RSS fell from a 10.1 MB peak to 6.7 MB, and the tick fired once at 00:00:00. The Pi soak is skipped: there is no Pi. Not proven: plugin restarts (stderr wasn't kept) and whether the tick reached Jim's phone (Jim to confirm).
+- [x] The 6-hour soak (crossing midnight) passed on the Mac: RSS fell from a 10.1 MB peak to 6.7 MB, and the tick fired once at 00:00:00. The Pi soak is skipped: there is no Pi. Not proven: plugin restarts (stderr wasn't kept) and phone delivery: Jim got no notification even though ntfy.sh stored the message, probably because the phone wasn't subscribed to the topic.
 - [x] Main plan §3's "measured after 24 h of uptime" is reworded to match the 6 h soak; longer-run behaviour is watched during Phase 1's first week.
 - [ ] CI proven to fail an over-budget PR. **Deferred** until the GitHub repo exists. Locally, `cargo xtask budgets` passes on the wave 5 results and its unit tests cover the failure cases. Fill `[baseline."x86_64-unknown-linux-gnu"]` from CI's first run.
 - [x] The main plan says the "runs on a Pi Zero 2 W" claim (§3) is still untested.
