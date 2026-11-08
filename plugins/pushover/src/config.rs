@@ -11,7 +11,7 @@ fn default_api_base() -> String {
 }
 
 /// The contents of `plugins/pushover.yaml`.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PushoverConfig {
     /// The API token of your Pushover application.
@@ -30,4 +30,17 @@ pub struct PushoverConfig {
     #[serde(default = "default_api_base")]
     #[schemars(extend("x-lar-advanced" = true))]
     pub api_base: String,
+}
+
+// Hand-written so `{:?}` can never print the token or the user key (plan rule 6).
+impl std::fmt::Debug for PushoverConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PushoverConfig")
+            .field("token", &"<secret>")
+            .field("user", &"<secret>")
+            .field("device", &self.device)
+            .field("sound", &self.sound)
+            .field("api_base", &self.api_base)
+            .finish()
+    }
 }
