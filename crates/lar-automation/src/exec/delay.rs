@@ -37,7 +37,7 @@ pub(crate) async fn run(
 
 /// A rendered duration: seconds (`90`, `1.5`) or `H:MM[:SS]`, the forms card K accepts.
 /// lar-config exposes no string parser (only serde visitors), so this mirrors K's private one.
-fn parse_rendered(text: &str) -> Result<Duration, String> {
+pub(super) fn parse_rendered(text: &str) -> Result<Duration, String> {
     let text = text.trim();
     let bad = || format!("`{text}` is not a duration");
     if text.contains(':') {
