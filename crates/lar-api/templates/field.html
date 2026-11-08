@@ -1,0 +1,17 @@
+{% if f.kind == "bool" %}
+<label for="{{ f.id }}"><input type="hidden" name="{{ f.id }}" value="false"><input id="{{ f.id }}" type="checkbox" name="{{ f.id }}" value="true"{% if f.checked %} checked{% endif %}> {{ f.name }}{% if f.help %}<span class="help">{{ f.help }}</span>{% endif %}</label>
+{% else %}
+<label for="{{ f.id }}">{{ f.name }}{% if f.required %} *{% endif %}{% if f.help %}<span class="help">{{ f.help }}</span>{% endif %}</label>
+{% if f.kind == "password" %}
+<input id="{{ f.id }}" type="password" name="{{ f.id }}" value="" autocomplete="new-password" placeholder="{{ f.placeholder }}"{% if f.required %} required{% endif %}>
+{% elif f.kind == "select" %}
+<select id="{{ f.id }}" name="{{ f.id }}"{% if f.required %} required{% endif %}>
+{% if not f.required %}<option value=""{% if not f.value %} selected{% endif %}></option>{% endif %}
+{% for o in f.options %}<option value="{{ o }}"{% if o == f.value or (not f.value and f.required and o == f.placeholder) %} selected{% endif %}>{{ o }}</option>{% endfor %}
+</select>
+{% elif f.kind == "integer" or f.kind == "number" %}
+<input id="{{ f.id }}" type="number" step="{{ f.step }}" name="{{ f.id }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"{% if f.min is not none %} min="{{ f.min }}"{% endif %}{% if f.max is not none %} max="{{ f.max }}"{% endif %}{% if f.required %} required{% endif %}>
+{% else %}
+<input id="{{ f.id }}" type="text" name="{{ f.id }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"{% if f.required %} required{% endif %}>
+{% endif %}
+{% endif %}

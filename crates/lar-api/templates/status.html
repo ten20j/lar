@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}status{% endblock %}
+{% block body %}
+<h1>Status</h1>
+<h2>Plugins</h2>
+<table>
+<tr><th>Plugin</th><th>Health</th><th></th></tr>
+{% for p in plugins %}
+<tr>
+<td><a href="/ui/plugins/{{ p.domain|urlencode }}">{{ p.domain }}</a></td>
+<td class="{{ p.health.class }}">{{ p.health.label }}{% if p.health.reason %}: {{ p.health.reason }}{% endif %}</td>
+<td>{% if not p.configured %}<a href="/ui/plugins/{{ p.domain|urlencode }}">Set up</a>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="3" class="muted">No plugins.</td></tr>
+{% endfor %}
+</table>
+<h2>Automations</h2>
+<table>
+<tr><th>Automation</th><th>Next fire</th><th>Last run</th><th></th></tr>
+{% for a in automations %}
+<tr>
+<td><a href="/ui/automations/{{ a.id|urlencode }}">{{ a.title }}</a></td>
+<td>{% if a.next_fire %}<time datetime="{{ a.next_fire_utc }}">{{ a.next_fire }}</time>{% else %}<span class="muted">none</span>{% endif %}</td>
+<td>{% if a.last %}<span class="{{ a.last.class }}">{{ a.last.outcome }}{% if a.last.reason %}: {{ a.last.reason }}{% endif %}</span> at <time datetime="{{ a.last.at_utc }}">{{ a.last.at }}</time>{% else %}<span class="muted">never</span>{% endif %}</td>
+<td><a href="/ui/automations/{{ a.id|urlencode }}/run">Run now</a></td>
+</tr>
+{% else %}
+<tr><td colspan="4" class="muted">No automations.</td></tr>
+{% endfor %}
+</table>
+<h2>Entities</h2>
+<table>
+<tr><th>Entity</th><th>State</th><th>Last changed</th></tr>
+{% for e in entities %}
+<tr><td>{{ e.id }}</td><td>{{ e.state }}</td><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
+{% else %}
+<tr><td colspan="3" class="muted">No entities.</td></tr>
+{% endfor %}
+</table>
+{% endblock %}

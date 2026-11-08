@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ p.domain }}{% endblock %}
+{% block body %}
+<h1>{{ p.domain }}</h1>
+{% if p.configured %}<p>Health: <span class="{{ p.health.class }}">{{ p.health.label }}{% if p.health.reason %}: {{ p.health.reason }}{% endif %}</span></p>
+{% else %}<p class="muted">Not set up yet.</p>{% endif %}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if warning %}<p class="warning" role="alert">{{ warning }}</p>{% endif %}
+{% if errors %}<div class="errors" role="alert"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<h2>Settings</h2>
+{% if has_form %}
+<form method="post" action="/ui/plugins/{{ p.domain|urlencode }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% for f in fields %}{% include "field.html" %}{% endfor %}
+{% if advanced %}<details><summary>Advanced</summary>
+{% for f in advanced %}{% include "field.html" %}{% endfor %}
+</details>{% endif %}
+<button type="submit">Save</button>
+</form>
+{% elif editor is not none %}
+<p class="muted">These settings are edited as text.</p>
+<form method="post" action="/ui/plugins/{{ p.domain|urlencode }}/text">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="text">Config file</label>
+<textarea id="text" name="text" spellcheck="false">{{ editor }}</textarea>
+<button type="submit">Save</button>
+</form>
+{% else %}
+<p class="muted">This plugin has no settings.</p>
+{% endif %}
+
+{% if p.has_login %}
+<h2>Connect</h2>
+<form method="post" action="/ui/plugins/{{ p.domain|urlencode }}/connect">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">Connect</button>
+</form>
+{% endif %}
+{% if p.has_notify %}
+<h2>Test</h2>
+<form method="post" action="/ui/plugins/{{ p.domain|urlencode }}/test">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">Send test message</button>
+</form>
+{% endif %}
+
+<h2>Entities</h2>
+<ul>{% for e in p.entities %}<li>{{ e }}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+<h2>Actions</h2>
+<ul>{% for a in p.actions %}<li>{{ a }}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+{% endblock %}

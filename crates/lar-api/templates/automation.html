@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ a.title }}{% endblock %}
+{% block body %}
+<h1>{{ a.title }}</h1>
+<p>Id: {{ a.id }}. Mode: {{ a.mode }}.{% if a.running %} Running now: {{ a.running }}.{% endif %}
+{% if a.next_fire %}Next fire: <time datetime="{{ a.next_fire_utc }}">{{ a.next_fire }}</time>.{% endif %}</p>
+<p><a class="button" href="/ui/automations/{{ a.id|urlencode }}/run">Run now</a></p>
+<h2>Recent runs</h2>
+{% for r in runs %}
+<details>
+<summary class="{{ r.class }}">{{ r.started }}: {{ r.outcome }}{% if r.reason %} ({{ r.reason }}){% endif %}</summary>
+{% include "run_detail.html" %}
+</details>
+{% else %}
+<p class="muted">No runs yet.</p>
+{% endfor %}
+{% endblock %}

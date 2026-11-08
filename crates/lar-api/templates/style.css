@@ -1,0 +1,21 @@
+body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 0 auto; padding: 0 1rem 3rem; line-height: 1.4; }
+nav { display: flex; gap: 1rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid #ccc; }
+nav form { margin-left: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0 1.5rem; }
+th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #e4e4e4; vertical-align: top; }
+label { display: block; margin-top: .8rem; font-weight: 600; }
+input[type=text], input[type=password], input[type=number], select, textarea { display: block; width: 100%; box-sizing: border-box; padding: .4rem; font-size: 1rem; }
+textarea { font-family: ui-monospace, monospace; min-height: 14rem; }
+button, .button { font-size: 1rem; padding: .4rem .9rem; margin-top: .8rem; cursor: pointer; }
+.help { color: #555; font-size: .9rem; font-weight: 400; display: block; }
+.ok { color: #1b6e2d; }
+.warn { color: #8a5a00; }
+.bad { color: #b00020; }
+.muted { color: #666; }
+tr.bad td, .step.bad { background: #fde8ea; }
+.step.warn { background: #fff4d6; }
+.notice { background: #e6f4ea; padding: .5rem .8rem; }
+.warning { background: #fff4d6; padding: .5rem .8rem; }
+.errors { background: #fde8ea; padding: .5rem .8rem; }
+details { margin: .6rem 0; }
+.code { font-size: 2rem; font-family: ui-monospace, monospace; letter-spacing: .1em; }

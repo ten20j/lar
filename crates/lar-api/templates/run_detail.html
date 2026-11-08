@@ -1,0 +1,15 @@
+<p>Trigger: {{ r.trigger }}. Started <time datetime="{{ r.started_utc }}">{{ r.started }}</time>, took {{ r.duration_ms }} ms.</p>
+<p class="{{ r.class }}">Outcome: {{ r.outcome }}{% if r.reason %}: {{ r.reason }}{% endif %}</p>
+{% if r.steps %}
+<table>
+<tr><th>Path</th><th>Kind</th><th>Summary</th><th>Duration</th><th>Result</th></tr>
+{% for s in r.steps %}
+<tr class="step {{ s.class }}">
+<td>{{ s.path }}</td><td>{{ s.kind }}</td><td>{{ s.summary }}</td><td>{{ s.duration_ms }} ms</td>
+<td>{{ s.result }}{% if s.error %}: {{ s.error }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p class="muted">No steps were recorded.</p>
+{% endif %}
