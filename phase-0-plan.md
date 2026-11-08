@@ -203,7 +203,7 @@ bench/BASELINE.md      the published baseline                             [wave 
 
 ```toml
 [profile.release]
-opt-level = "s"        # provisional until X1
+opt-level = "z"        # chosen by X1 (wave 4)
 lto = "fat"
 codegen-units = 1
 strip = true
@@ -966,6 +966,13 @@ Each experiment is one agent on its own branch. It writes `bench/findings/X<n>-<
 | X2 | SQLite or redb | binary difference; idle RSS difference; `write_latency` p50/p99 on the Mac's SSD and the Pi's SD card; a crash test (`kill -9` at random moments during a write loop, 100 times, then open the store and check the last acknowledged write is there) | SQLite, unless redb saves > 1 MB of binary or > 1 MB of RSS: the `sqlite3` CLI makes it inspectable, and SQL suits Phase 1's run history and traces. Whichever wins must pass the crash test. |
 | X3 | Pi build: glibc or static musl; system allocator or mimalloc | idle RSS, size and startup on the Pi for `aarch64-gnu`, `aarch64-musl` and `aarch64-musl` + mimalloc (plus `armv7` if the Pi runs a 32-bit OS) | Prefer static musl (simplest to ship) unless its idle RSS is > 1 MB worse or its startup > 2× slower. Add mimalloc only if it fixes a measured problem. |
 | X4 | What's big, and can it shrink? | `cargo bloat --crates` on the Mac build. For any crate over 300 KB with a lighter option, build the swap and measure it: clap → argh or lexopt; minijinja features; platform verifier → webpki-roots; axum features | Recommend swaps that save > 200 KB each without losing anything Phase 1 needs. List them; don't merge them. |
+
+> **Wave 4 decisions (2026-11-07; findings in `bench/findings/`):**
+> - **X1:** `opt-level = "z"` (−21% on macOS, −8.5% on aarch64 Linux; TLS handshake +10%, startup unchanged).
+> - **X2:** keep SQLite (redb saves 0.5 MB binary, 0.05 MB RSS: under the 1 MB bar; both pass 100 crash kills).
+> - **X3 (size only, no Linux host):** Linux ships as static musl with `webpki-roots`, system allocator. Runtime checks still owed.
+> - **X4:** trim the bundled SQLite via `LIBSQLITE3_FLAGS` (−327 KB) and serde-saphyr `deserialize` only (−48 KB). Not taken: clap → lexopt (−178 KB) and minijinja trimming (−97 KB), both under the 200 KB bar and both costing Phase 1 something.
+> - Together: the macOS release binary went from 5.93 MB to **4.37 MB**.
 
 Each X agent owns only its findings file, plus new files it creates (for example `examples/tls_bench.rs` for X1 and `crates/lar-store/examples/crash_loop.rs` for X2).
 

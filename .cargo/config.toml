@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --package xtask --"
+
+# Trim the bundled SQLite (experiment X4): no FTS3/FTS5, R-tree, STAT4, SOUNDEX, dbstat, extension
+# loading, deprecated APIs, progress handler or shared cache. JSON functions stay. Saves about
+# 327 KB. Restoring one (say full-text search over run traces) is a one-line change here.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_DEFAULT_MEMSTATUS=0"

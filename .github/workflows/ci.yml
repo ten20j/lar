@@ -57,9 +57,9 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          - aarch64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu.2.36      # glibc of Raspberry Pi OS Bookworm
           - aarch64-unknown-linux-musl
-          - armv7-unknown-linux-gnueabihf
+          - armv7-unknown-linux-gnueabihf.2.36
           - x86_64-unknown-linux-musl
     runs-on: ubuntu-latest
     env:
@@ -76,9 +76,10 @@ jobs:
         with:
           tool: cargo-zigbuild
       - run: mkdir -p "$XTASK_RESULTS_DIR"
-      - run: cargo xtask cross --target ${{ matrix.target }}
-      - name: Measure binary size
-        run: cargo xtask size --target ${{ matrix.target }} | tee -a "$GITHUB_STEP_SUMMARY"
+      # Linux builds use the bundled Mozilla roots: the platform verifier fails at startup on a
+      # system with no CA bundle (card T, experiment X3). `cross` records the size itself.
+      - name: Cross-build and measure size
+        run: cargo xtask cross --target ${{ matrix.target }} --features webpki-roots | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: size-${{ matrix.target }}
