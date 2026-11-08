@@ -1029,10 +1029,9 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
- "serde",
+ "futures-util",
  "serde_json",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
