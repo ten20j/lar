@@ -122,7 +122,7 @@ fn bad(msg: String) -> PluginError {
 }
 
 /// `AB1-US-ABC1234A`: three of [0-9A-Z], two of [A-Z], eight of [0-9A-Z], dash separated.
-fn serial_ok(s: &str) -> bool {
+pub(crate) fn serial_ok(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     let alnum = |c: char| c.is_ascii_digit() || c.is_ascii_uppercase();
     matches!(parts.as_slice(), [a, b, c]
@@ -132,7 +132,7 @@ fn serial_ok(s: &str) -> bool {
 }
 
 /// "455A" becomes "455": three digits and one trailing capital letter lose the letter.
-fn normalize_type(t: &str) -> String {
+pub(crate) fn normalize_type(t: &str) -> String {
     let t = t.trim();
     let b = t.as_bytes();
     if b.len() == 4 && b[..3].iter().all(u8::is_ascii_digit) && b[3].is_ascii_uppercase() {

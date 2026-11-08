@@ -4,7 +4,7 @@ use std::fmt;
 
 use lar_plugin_api::slugify;
 
-use crate::config::{DysonConfig, TemperatureUnit};
+use crate::config::{DysonConfig, TemperatureUnit, normalize_type, serial_ok};
 
 /// A Dyson found by an import. `Debug` is written by hand: the credential prints as `<redacted>`.
 #[derive(Clone, PartialEq, Eq)]
@@ -106,27 +106,6 @@ pub fn from_ha_config_entries(json: &str) -> Result<(Vec<ImportedDevice>, Vec<St
         return Err("no dyson_local devices found in the config entries".into());
     }
     Ok((devices, notes))
-}
-
-/// `AB1-US-ABC1234A`: the same rule as `config::validate`, which keeps its copy private.
-fn serial_ok(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('-').collect();
-    let alnum = |c: char| c.is_ascii_digit() || c.is_ascii_uppercase();
-    matches!(parts.as_slice(), [a, b, c]
-        if a.chars().count() == 3 && a.chars().all(alnum)
-        && b.chars().count() == 2 && b.chars().all(|c| c.is_ascii_uppercase())
-        && c.chars().count() == 8 && c.chars().all(alnum))
-}
-
-/// "455A" becomes "455": three digits and one trailing capital letter lose the letter.
-fn normalize_type(t: &str) -> String {
-    let t = t.trim();
-    let b = t.as_bytes();
-    if b.len() == 4 && b[..3].iter().all(u8::is_ascii_digit) && b[3].is_ascii_uppercase() {
-        t[..3].to_string()
-    } else {
-        t.to_string()
-    }
 }
 
 /// Standard-alphabet, padded base64, written by hand to avoid a new crate.
