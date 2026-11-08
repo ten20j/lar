@@ -46,6 +46,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 mock-cloud.workspace = true
 mock-ntfy.workspace = true
+lar-api = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 

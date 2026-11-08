@@ -1,38 +1,469 @@
-//! The commands that talk to a running hub over its API. Stubs: card CLI fills these in.
+//! The commands that talk to a running hub over its API (Phase 1 plan sections 5.7, 5.9, 5.10).
 //!
 //! Exit codes for `run` and `call`: 0 on success (`Ok`, `Stopped` or `ConditionsFalse`), 1 when the
 //! run or call failed, 2 when Lar can't be reached or rejects the token.
+//!
+//! The API's `listen` address comes from `lar_config::load`, which checks the whole config
+//! directory, so a broken automation file also stops `lar status`; that is deliberate, since
+//! `lar check` is the place to fix it.
 
+use std::fmt::Write as _;
+use std::io::BufRead;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use lar_plugin_api::{RunOutcome, RunRecord, StepResult};
+use serde_json::{Map, Value};
 
 use crate::{ClientArgs, ServiceAction};
 
+/// Why a command stopped; the variant picks the exit code.
+#[derive(Debug)]
+enum Fail {
+    /// The command ran and the hub said no (exit 1).
+    Failed(String),
+    /// Lar can't be reached, or rejects the token (exit 2).
+    Unreachable(String),
+}
+
+impl Fail {
+    fn code(&self) -> u8 {
+        match self {
+            Fail::Failed(_) => 1,
+            Fail::Unreachable(_) => 2,
+        }
+    }
+
+    fn message(&self) -> &str {
+        match self {
+            Fail::Failed(m) | Fail::Unreachable(m) => m,
+        }
+    }
+}
+
+fn finish(result: Result<(), Fail>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(fail) => {
+            eprintln!("error: {}", fail.message());
+            ExitCode::from(fail.code())
+        }
+    }
+}
+
+/// Where the hub is and how to talk to it.
+struct Hub {
+    base: String,
+    token: String,
+    http: reqwest::Client,
+}
+
+/// The address a client dials for a `listen` address: unspecified (`0.0.0.0`, `::`) means loopback.
+fn dial_address(listen: SocketAddr) -> SocketAddr {
+    if listen.ip().is_unspecified() {
+        let ip = match listen.ip() {
+            IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        };
+        SocketAddr::new(ip, listen.port())
+    } else {
+        listen
+    }
+}
+
+fn config_dir(client: &ClientArgs) -> Result<PathBuf, Fail> {
+    client.config_dir().ok_or_else(|| {
+        Fail::Failed("no config directory: pass --config <dir> or set LAR_CONFIG".into())
+    })
+}
+
+fn connect(client: &ClientArgs) -> Result<Hub, Fail> {
+    let dir = config_dir(client)?;
+    let config = lar_config::load(&dir).map_err(|errors| {
+        Fail::Failed(format!(
+            "cannot read the config in {}: {errors}",
+            dir.display()
+        ))
+    })?;
+    let token_path = dir.join("api-token");
+    let token = std::fs::read_to_string(&token_path).map_err(|e| {
+        Fail::Failed(format!(
+            "cannot read {} (has `lar serve` run once?): {e}",
+            token_path.display()
+        ))
+    })?;
+    let http = lar_core::http::client(&lar_core::http::HttpOptions::default())
+        .map_err(|e| Fail::Failed(e.to_string()))?;
+    Ok(Hub {
+        base: format!("http://{}", dial_address(config.lar.api.listen)),
+        token: token.trim().to_owned(),
+        http,
+    })
+}
+
+/// A reply the hub gave: status and body text.
+struct Reply {
+    status: u16,
+    body: String,
+}
+
+impl Reply {
+    /// The `message` of an error body, else the body itself.
+    fn error_text(&self) -> String {
+        let from_json = serde_json::from_str::<Value>(&self.body)
+            .ok()
+            .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_owned));
+        let text = from_json.unwrap_or_else(|| self.body.trim().to_owned());
+        if text.is_empty() {
+            format!("HTTP {}", self.status)
+        } else {
+            format!("HTTP {}: {text}", self.status)
+        }
+    }
+
+    /// Turns a non-2xx reply into the matching failure.
+    fn ok(self) -> Result<String, Fail> {
+        match self.status {
+            200..=299 => Ok(self.body),
+            401 | 403 => Err(Fail::Unreachable(format!(
+                "Lar rejected the API token ({}); check <config>/api-token",
+                self.error_text()
+            ))),
+            _ => Err(Fail::Failed(self.error_text())),
+        }
+    }
+}
+
+impl Hub {
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Reply, Fail> {
+        let mut request = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(&self.token);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await.map_err(|e| {
+            Fail::Unreachable(format!(
+                "cannot reach Lar at {}: {}",
+                self.base,
+                e.without_url()
+            ))
+        })?;
+        let status = response.status().as_u16();
+        let body = response.text().await.map_err(|e| {
+            Fail::Unreachable(format!("lost the connection to Lar: {}", e.without_url()))
+        })?;
+        Ok(Reply { status, body })
+    }
+
+    async fn get_json(&self, path: &str) -> Result<Value, Fail> {
+        let body = self.send(reqwest::Method::GET, path, None).await?.ok()?;
+        serde_json::from_str(&body).map_err(|e| Fail::Failed(format!("unexpected reply: {e}")))
+    }
+}
+
+/// Runs `work` on a small current-thread runtime, as the hub itself does.
+fn block_on<F: std::future::Future<Output = Result<(), Fail>>>(work: F) -> Result<(), Fail> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Fail::Failed(format!("cannot start the async runtime: {e}")))?;
+    runtime.block_on(work)
+}
+
 /// `lar run <automation_id>`: waits for the run and prints the outcome and trace.
-pub fn run(_client: &ClientArgs, _automation_id: &str) -> ExitCode {
-    todo!("card CLI")
+pub fn run(client: &ClientArgs, automation_id: &str) -> ExitCode {
+    finish(connect(client).and_then(|hub| block_on(run_inner(hub, automation_id))))
+}
+
+async fn run_inner(hub: Hub, id: &str) -> Result<(), Fail> {
+    // No timeout: a midnight run can take minutes.
+    let path = format!("/api/lar/automations/{}/run", encode_segment(id));
+    let body = hub.send(reqwest::Method::POST, &path, None).await?.ok()?;
+    let record: RunRecord =
+        serde_json::from_str(&body).map_err(|e| Fail::Failed(format!("unexpected reply: {e}")))?;
+    print!("{}", format_run(&record));
+    if is_success(&record.outcome) {
+        Ok(())
+    } else {
+        Err(Fail::Failed(format!(
+            "the run {}",
+            outcome_text(&record.outcome)
+        )))
+    }
+}
+
+fn is_success(outcome: &RunOutcome) -> bool {
+    matches!(
+        outcome,
+        RunOutcome::Ok | RunOutcome::Stopped(_) | RunOutcome::ConditionsFalse
+    )
+}
+
+/// Percent-encodes one URL path segment.
+fn encode_segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn outcome_text(outcome: &RunOutcome) -> String {
+    match outcome {
+        RunOutcome::Ok => "ok".into(),
+        RunOutcome::Stopped(r) => format!("stopped: {r}"),
+        RunOutcome::Failed(r) => format!("failed: {r}"),
+        RunOutcome::Missed(r) => format!("missed: {r}"),
+        RunOutcome::Cancelled(r) => format!("cancelled: {r}"),
+        RunOutcome::ConditionsFalse => "conditions false".into(),
+    }
+}
+
+fn result_text(result: &StepResult) -> String {
+    match result {
+        StepResult::Ok => "ok".into(),
+        StepResult::Skipped => "skipped".into(),
+        StepResult::ErrorContinued(e) => format!("error (continued): {e}"),
+        StepResult::Failed(e) => format!("failed: {e}"),
+    }
+}
+
+/// The header, one line per trace step, then the outcome.
+fn format_run(record: &RunRecord) -> String {
+    let mut out = String::new();
+    let name = match &record.alias {
+        Some(alias) => format!("{} ({alias})", record.automation),
+        None => record.automation.clone(),
+    };
+    let _ = writeln!(out, "run {} of {name}", record.id);
+    let _ = writeln!(out, "trigger {}", record.trigger);
+    let _ = writeln!(
+        out,
+        "started {}  finished {}",
+        record.started, record.finished
+    );
+    let _ = writeln!(out, "path  kind  duration  result  summary");
+    for step in &record.steps {
+        let _ = writeln!(
+            out,
+            "{}  {}  {}ms  {}  {}",
+            step.path,
+            step.kind,
+            step.duration_ms,
+            result_text(&step.result),
+            step.summary
+        );
+    }
+    let _ = writeln!(out, "outcome: {}", outcome_text(&record.outcome));
+    out
 }
 
 /// `lar call <domain.name> [--target <entity_id>]... [--data <json>]`: prints the response JSON.
-pub fn call(
-    _client: &ClientArgs,
-    _action: &str,
-    _targets: &[String],
-    _data: Option<&str>,
-) -> ExitCode {
-    todo!("card CLI")
+pub fn call(client: &ClientArgs, action: &str, targets: &[String], data: Option<&str>) -> ExitCode {
+    let result = build_call(action, targets, data).and_then(|(path, body)| {
+        let hub = connect(client)?;
+        block_on(call_inner(hub, path, body))
+    });
+    finish(result)
+}
+
+/// The route and body for an action call. Bad input is a failure (exit 1) before any connection.
+fn build_call(
+    action: &str,
+    targets: &[String],
+    data: Option<&str>,
+) -> Result<(String, Value), Fail> {
+    let (domain, name) = action
+        .split_once('.')
+        .filter(|(d, n)| !d.is_empty() && !n.is_empty())
+        .ok_or_else(|| Fail::Failed(format!("`{action}` is not `domain.name`")))?;
+    let mut body: Map<String, Value> = match data {
+        None => Map::new(),
+        Some(text) => match serde_json::from_str(text) {
+            Ok(Value::Object(map)) => map,
+            Ok(_) => return Err(Fail::Failed("--data must be a JSON object".into())),
+            Err(e) => return Err(Fail::Failed(format!("--data is not valid JSON: {e}"))),
+        },
+    };
+    match targets {
+        [] => {}
+        [one] => {
+            body.insert("entity_id".into(), Value::String(one.clone()));
+        }
+        many => {
+            body.insert(
+                "entity_id".into(),
+                Value::Array(many.iter().cloned().map(Value::String).collect()),
+            );
+        }
+    }
+    let path = format!(
+        "/api/services/{}/{}?return_response",
+        encode_segment(domain),
+        encode_segment(name)
+    );
+    Ok((path, Value::Object(body)))
+}
+
+async fn call_inner(hub: Hub, path: String, body: Value) -> Result<(), Fail> {
+    let reply = hub
+        .send(reqwest::Method::POST, &path, Some(&body))
+        .await?
+        .ok()?;
+    match serde_json::from_str::<Value>(&reply).and_then(|v| serde_json::to_string_pretty(&v)) {
+        Ok(pretty) => println!("{pretty}"),
+        Err(_) => println!("{reply}"),
+    }
+    Ok(())
 }
 
 /// `lar status`: plugins, automations and the entity count.
-pub fn status(_client: &ClientArgs) -> ExitCode {
-    todo!("card CLI")
+pub fn status(client: &ClientArgs) -> ExitCode {
+    finish(connect(client).and_then(|hub| block_on(status_inner(hub))))
+}
+
+async fn status_inner(hub: Hub) -> Result<(), Fail> {
+    let plugins = hub.get_json("/api/lar/plugins").await?;
+    let automations = hub.get_json("/api/lar/automations").await?;
+    let states = hub.get_json("/api/states").await?;
+    print!("{}", format_status(&plugins, &automations, &states));
+    Ok(())
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+fn health_text(plugin: &Value) -> String {
+    let Some(health) = plugin.get("health").filter(|h| !h.is_null()) else {
+        return "not running".into();
+    };
+    let status = text(health, "status").unwrap_or("unknown");
+    match text(health, "reason") {
+        Some(reason) => format!("{status}: {reason}"),
+        None => status.into(),
+    }
+}
+
+fn format_status(plugins: &Value, automations: &Value, states: &Value) -> String {
+    let empty = Vec::new();
+    let mut out = String::from("Plugins\n");
+    for p in plugins.as_array().unwrap_or(&empty) {
+        let domain = text(p, "domain").unwrap_or("?");
+        if p.get("configured").and_then(Value::as_bool) == Some(false) {
+            let _ = writeln!(out, "  {domain}  not configured");
+        } else {
+            let _ = writeln!(out, "  {domain}  {}", health_text(p));
+        }
+    }
+    out.push_str("Automations\n");
+    for a in automations.as_array().unwrap_or(&empty) {
+        let id = text(a, "id").unwrap_or("?");
+        let next = text(a, "next_fire").unwrap_or("none");
+        let last = match a.get("last_run").filter(|l| !l.is_null()) {
+            Some(run) => {
+                let outcome = run.get("outcome").cloned().unwrap_or(Value::Null);
+                let kind = text(&outcome, "kind").unwrap_or("?");
+                format!("{} {kind}", text(run, "started").unwrap_or("?"))
+            }
+            None => "never".into(),
+        };
+        let _ = writeln!(out, "  {id}  next {next}  last {last}");
+    }
+    let _ = writeln!(out, "Entities: {}", states.as_array().map_or(0, Vec::len));
+    out
 }
 
 /// `lar password`: reads one line from stdin and sets the UI password.
-pub fn password(_client: &ClientArgs) -> ExitCode {
-    todo!("card CLI")
+pub fn password(client: &ClientArgs) -> ExitCode {
+    let mut line = String::new();
+    let read = std::io::stdin().lock().read_line(&mut line);
+    let result = read
+        .map_err(|e| Fail::Failed(format!("cannot read the password from stdin: {e}")))
+        .and_then(|_| {
+            let password = line.trim_end_matches(['\r', '\n']).to_owned();
+            if password.is_empty() {
+                return Err(Fail::Failed("no password given on stdin".into()));
+            }
+            let hub = connect(client)?;
+            block_on(async move {
+                let body = serde_json::json!({ "password": password });
+                hub.send(reqwest::Method::POST, "/api/lar/password", Some(&body))
+                    .await?
+                    .ok()?;
+                println!("Password set.");
+                Ok(())
+            })
+        });
+    finish(result)
+}
+
+/// Runs real programs for `lar-platform`, folding stderr into the output.
+struct SystemRunner;
+
+impl lar_platform::Runner for SystemRunner {
+    fn run(&self, program: &str, args: &[&str]) -> std::io::Result<(i32, String)> {
+        let output = std::process::Command::new(program).args(args).output()?;
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        Ok((output.status.code().unwrap_or(-1), text))
+    }
+}
+
+/// Where `lar serve --log-file` writes under the service: the macOS log folder, else the config.
+fn log_file_path(home: &Path, config_dir: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library/Logs/Lar/lar.log")
+    } else {
+        config_dir.join("lar.log")
+    }
 }
 
 /// `lar service install|uninstall|status`, through `lar-platform`.
-pub fn service(_client: &ClientArgs, _action: ServiceAction) -> ExitCode {
-    todo!("card CLI")
+pub fn service(client: &ClientArgs, action: ServiceAction) -> ExitCode {
+    finish(service_inner(client, action))
+}
+
+fn service_inner(client: &ClientArgs, action: ServiceAction) -> Result<(), Fail> {
+    let platform = |e: lar_platform::PlatformError| Fail::Failed(e.to_string());
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| Fail::Failed("HOME is not set".into()))?;
+    match action {
+        ServiceAction::Install => {
+            let dir = config_dir(client)?;
+            let config_dir = std::path::absolute(&dir)
+                .map_err(|e| Fail::Failed(format!("bad config path {}: {e}", dir.display())))?;
+            let exe = std::env::current_exe()
+                .map_err(|e| Fail::Failed(format!("cannot find the lar binary: {e}")))?;
+            let spec = lar_platform::ServiceSpec {
+                log_file: log_file_path(&home, &config_dir),
+                exe,
+                config_dir,
+            };
+            let file = lar_platform::install(&spec, &home, &SystemRunner).map_err(platform)?;
+            println!("Installed {}", file.display());
+            println!("Logs: {}", spec.log_file.display());
+        }
+        ServiceAction::Uninstall => {
+            lar_platform::uninstall(&home, &SystemRunner).map_err(platform)?;
+            println!("Service removed.");
+        }
+        ServiceAction::Status => {
+            println!("{}", lar_platform::status(&SystemRunner).map_err(platform)?);
+        }
+    }
+    Ok(())
 }
