@@ -26,7 +26,7 @@ mock-ntfy = { path = "tools/mock-ntfy" }
 # External crates (versions and features from Phase 0 plan section 5.1)
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "time", "net", "signal", "sync", "io-util"] }
 tokio-util = { version = "0.7.20" }
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "form"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = { version = "1.0.11" }
 serde = { version = "1.0.229", features = ["derive"] }   # keeps `std`, so std types derive without relying on serde_json
@@ -34,7 +34,7 @@ serde_json = "1.0.154"
 serde-saphyr = { version = "2.1.1", default-features = false, features = ["deserialize"] }   # X4: nothing writes YAML yet
 jiff = { version = "0.2.40", features = ["serde"] }
 minijinja = "3.1.0"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "form", "query"] }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 redb = "4.5.0"
 schemars = { version = "1.2.3", default-features = false, features = ["derive"] }
@@ -45,6 +45,8 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "ansi"] }
 clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 rust-embed = "8.13.0"
+ring = "0.17"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 mimalloc = "0.1.52"
 toml = "1.2.1"
 # dev-only

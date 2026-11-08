@@ -2,9 +2,13 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 
-use crate::types::{Attributes, EntityId, Health, PublishError};
+use crate::types::{
+    Attributes, BoxFuture, EntityDesc, EntityId, Health, PluginError, PublishError,
+};
 
 /// What core gives a plugin. Cheap to clone.
 #[derive(Clone)]
@@ -47,6 +51,42 @@ impl Ctx {
             .publish(self.domain, entity, state.into(), attributes)
     }
 
+    /// Declares entities at runtime, for appliances discovered over the network (D2).
+    pub fn add_entities(&self, entities: &[EntityDesc]) -> Result<(), PublishError> {
+        self.backend.add_entities(self.domain, entities)
+    }
+
+    /// Reads a key from this plugin's own namespace; keys don't collide with other plugins'.
+    pub async fn kv_get(&self, key: &str) -> Result<Option<Vec<u8>>, PluginError> {
+        self.backend.kv_get(self.domain, key).await
+    }
+
+    /// Queued; durable within a moment.
+    pub fn kv_put(&self, key: &str, value: Vec<u8>) {
+        self.backend.kv_put(self.domain, key, value);
+    }
+
+    /// Like [`Ctx::kv_get`], decoding the value as JSON.
+    pub async fn kv_get_json<T: DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>, PluginError> {
+        match self.kv_get(key).await? {
+            None => Ok(None),
+            Some(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| PluginError::Other(anyhow::anyhow!("kv key {key}: {e}"))),
+        }
+    }
+
+    /// Like [`Ctx::kv_put`], encoding the value as JSON. A value that can't be encoded is dropped.
+    pub fn kv_put_json<T: Serialize>(&self, key: &str, value: &T) {
+        match serde_json::to_vec(value) {
+            Ok(bytes) => self.kv_put(key, bytes),
+            Err(e) => eprintln!("lar: kv_put_json {key}: {e}"),
+        }
+    }
+
     /// Reports the plugin's health.
     pub fn set_health(&self, health: Health) {
         self.backend.set_health(self.domain, health);
@@ -87,4 +127,18 @@ pub trait CtxBackend: Send + Sync + 'static {
     fn set_health(&self, domain: &'static str, health: Health);
     /// The current wall-clock time.
     fn now(&self) -> jiff::Timestamp;
+    /// Declares more entities for `domain` while it runs.
+    fn add_entities(
+        &self,
+        domain: &'static str,
+        entities: &[EntityDesc],
+    ) -> Result<(), PublishError>;
+    /// Reads `key` in `domain`'s kv namespace.
+    fn kv_get(
+        &self,
+        domain: &'static str,
+        key: &str,
+    ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>>;
+    /// Queues a write of `key` in `domain`'s kv namespace.
+    fn kv_put(&self, domain: &'static str, key: &str, value: Vec<u8>);
 }

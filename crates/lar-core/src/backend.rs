@@ -3,10 +3,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use lar_plugin_api::{Attributes, CtxBackend, EntityId, Event, Health, PublishError, UNKNOWN};
+use lar_plugin_api::{
+    Attributes, BoxFuture, CtxBackend, EntityDesc, EntityId, Event, Health, PluginError,
+    PublishError, UNKNOWN,
+};
 
 use crate::bus::Bus;
 use crate::clock::Clock;
+use crate::kv::Kv;
 use crate::state::StateMachine;
 
 /// Core's implementation of [`CtxBackend`].
@@ -14,17 +18,26 @@ pub struct CoreBackend {
     states: Arc<StateMachine>,
     bus: Bus,
     clock: Arc<dyn Clock>,
+    /// Backs the plugins' kv namespaces; card A uses it.
+    #[allow(dead_code)]
+    kv: Arc<dyn Kv>,
     owned: RwLock<HashMap<&'static str, HashSet<EntityId>>>,
     health: Mutex<HashMap<&'static str, Health>>,
 }
 
 impl CoreBackend {
     /// A backend that publishes into `states` and announces health changes on `bus`.
-    pub fn new(states: Arc<StateMachine>, bus: Bus, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        states: Arc<StateMachine>,
+        bus: Bus,
+        clock: Arc<dyn Clock>,
+        kv: Arc<dyn Kv>,
+    ) -> Self {
         Self {
             states,
             bus,
             clock,
+            kv,
             owned: RwLock::new(HashMap::new()),
             health: Mutex::new(HashMap::new()),
         }
@@ -43,6 +56,11 @@ impl CoreBackend {
                 let _ = self.states.set(id, UNKNOWN, Attributes::new());
             }
         }
+    }
+
+    /// The plugin that owns `entity`, if any.
+    pub fn owner_of(&self, _entity: &EntityId) -> Option<&'static str> {
+        todo!("card A")
     }
 
     /// The entities `domain` declared, sorted.
@@ -99,5 +117,25 @@ impl CtxBackend for CoreBackend {
 
     fn now(&self) -> jiff::Timestamp {
         self.clock.now()
+    }
+
+    fn add_entities(
+        &self,
+        _domain: &'static str,
+        _entities: &[EntityDesc],
+    ) -> Result<(), PublishError> {
+        todo!("card A")
+    }
+
+    fn kv_get(
+        &self,
+        _domain: &'static str,
+        _key: &str,
+    ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>> {
+        todo!("card A")
+    }
+
+    fn kv_put(&self, _domain: &'static str, _key: &str, _value: Vec<u8>) {
+        todo!("card A")
     }
 }

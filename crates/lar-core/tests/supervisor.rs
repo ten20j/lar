@@ -8,8 +8,8 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lar_core::supervisor::{INITIAL_BACKOFF, SETUP_TIMEOUT, SHUTDOWN_GRACE};
 use lar_core::{
-    ActionDispatcher, ActionRegistry, Bus, DispatchError, FakeClock, StateMachine, StateReader,
-    Supervisor, SupervisorDeps,
+    ActionDispatcher, ActionRegistry, Bus, DispatchError, FakeClock, MemoryKv, StateMachine,
+    StateReader, Supervisor, SupervisorDeps,
 };
 use lar_plugin_api::testing::test_http_client;
 use lar_plugin_api::{
@@ -37,6 +37,7 @@ fn deps() -> (SupervisorDeps, Env) {
         clock,
         http: test_http_client(),
         cancel: cancel.clone(),
+        kv: Arc::new(MemoryKv::default()),
     };
     (
         deps,
@@ -50,7 +51,7 @@ fn deps() -> (SupervisorDeps, Env) {
 
 async fn start(
     plugins: Vec<(Box<dyn Integration>, PluginConfig)>,
-) -> (Supervisor, Arc<ActionRegistry>, Env) {
+) -> (Arc<Supervisor>, Arc<ActionRegistry>, Env) {
     let (deps, env) = deps();
     let (sup, reg) = Supervisor::start(plugins, deps).await;
     (sup, reg, env)

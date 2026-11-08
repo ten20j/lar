@@ -109,7 +109,10 @@ impl StoreHandle {
     }
 
     /// Drains the queue, then closes the store.
-    pub async fn close(self) -> Result<(), StoreError> {
+    ///
+    /// Takes `&self` so the handle can be shared (for example as the kv store); a second call
+    /// returns [`StoreError::Closed`].
+    pub async fn close(&self) -> Result<(), StoreError> {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(Msg::Close(reply))

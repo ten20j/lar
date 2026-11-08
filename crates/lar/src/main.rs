@@ -12,9 +12,10 @@ use lar_automation::runner::{Runner, RunnerDeps};
 use lar_config::Config;
 use lar_core::http::{HttpOptions, Roots};
 use lar_core::{
-    ActionDispatcher, Bus, StateMachine, StateReader, Supervisor, SupervisorDeps, SystemClock,
+    ActionDispatcher, Bus, Kv, KvError, StateMachine, StateReader, Supervisor, SupervisorDeps,
+    SystemClock,
 };
-use lar_plugin_api::{Event, Integration, State};
+use lar_plugin_api::{BoxFuture, Event, Integration, State};
 use lar_store::{Backend, Store, StoreHandle};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio_util::sync::CancellationToken;
@@ -240,10 +241,11 @@ async fn run(
     // Subscribed before the supervisor starts so no early change is missed. It has its own
     // token because it must outlive the plugins, which can still publish while shutting down.
     let store_cancel = CancellationToken::new();
+    let store = Arc::new(StoreHandle::spawn(store));
     let subscriber = tokio::spawn(store_subscriber(
         bus.subscribe(),
         Arc::clone(&states),
-        StoreHandle::spawn(store),
+        Arc::clone(&store),
         store_cancel.clone(),
     ));
 
@@ -261,6 +263,7 @@ async fn run(
             clock: clock.clone(),
             http,
             cancel: cancel.clone(),
+            kv: Arc::new(StoreKv(Arc::clone(&store))),
         },
     )
     .await;
@@ -332,11 +335,26 @@ async fn run(
     }
 }
 
+/// Lets plugins and the runner keep durable key-value data in the store's `kv` table.
+struct StoreKv(Arc<StoreHandle>);
+
+impl Kv for StoreKv {
+    fn get(&self, key: &str) -> BoxFuture<'static, Result<Option<Vec<u8>>, KvError>> {
+        let store = Arc::clone(&self.0);
+        let key = key.to_owned();
+        Box::pin(async move { store.get_kv(key).await.map_err(|e| KvError(e.to_string())) })
+    }
+
+    fn put(&self, key: &str, value: Vec<u8>) {
+        self.0.put_kv(key.to_owned(), value);
+    }
+}
+
 /// Writes every state change to the store; on `Lagged`, rewrites everything from the state map.
 async fn store_subscriber(
     mut rx: tokio::sync::broadcast::Receiver<Event>,
     states: Arc<StateMachine>,
-    store: StoreHandle,
+    store: Arc<StoreHandle>,
     cancel: CancellationToken,
 ) {
     let save_all = |store: &StoreHandle| {

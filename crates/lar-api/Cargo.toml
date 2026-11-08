@@ -9,15 +9,15 @@ publish.workspace = true
 
 [features]
 # Optional web UI (card U); off by default.
-ui = ["dep:rust-embed", "dep:minijinja"]
+ui = ["dep:minijinja"]
 
 [dependencies]
 axum.workspace = true
 jiff.workspace = true
+ring.workspace = true
 lar-core.workspace = true
 lar-plugin-api.workspace = true
 minijinja = { workspace = true, optional = true }
-rust-embed = { workspace = true, optional = true }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

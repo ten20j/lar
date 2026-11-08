@@ -6,10 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lar_config::Automation;
-use lar_config::Trigger;
+use lar_config::{Automation, StepKind, Trigger};
 use lar_core::{ActionDispatcher, Bus, Clock, SystemClock};
-use lar_plugin_api::{ActionCall, EntityId, Event};
+use lar_plugin_api::{ActionCall, EntityId, Event, RunOutcome, RunRecord};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -94,10 +93,16 @@ fn parse_specs(a: &Automation) -> (Vec<DailyAt>, Vec<String>) {
     let mut specs = Vec::new();
     let mut problems = Vec::new();
     for t in &a.triggers {
-        let Trigger::Time { at, weekday } = t;
-        match DailyAt::parse(at, &weekday.clone().into_vec()) {
-            Ok(s) => specs.push(s),
-            Err(e) => problems.push(format!("{}: {e}", a.id)),
+        // Phase 0 handles daily time triggers only; card S2/S1 replace this loop.
+        let Trigger::Time { at, weekday, .. } = t else {
+            problems.push(format!("{}: only time triggers are supported yet", a.id));
+            continue;
+        };
+        for at in at {
+            match DailyAt::parse(at, weekday) {
+                Ok(s) => specs.push(s),
+                Err(e) => problems.push(format!("{}: {e}", a.id)),
+            }
         }
     }
     (specs, problems)
@@ -125,21 +130,32 @@ fn validate_one(a: &Automation, templates: &Templates) -> (Vec<DailyAt>, Vec<Str
     }
     for (i, step) in a.actions.iter().enumerate() {
         let n = i + 1;
-        if split_action(&step.action).is_none() {
+        let StepKind::Call {
+            action,
+            target,
+            data,
+            ..
+        } = &step.kind
+        else {
             problems.push(format!(
-                "{}: action {n}: {:?} is not of the form domain.name",
-                a.id, step.action
+                "{}: action {n}: only action calls are supported yet",
+                a.id
+            ));
+            continue;
+        };
+        if split_action(action).is_none() {
+            problems.push(format!(
+                "{}: action {n}: {action:?} is not of the form domain.name",
+                a.id
             ));
         }
-        if let Some(t) = &step.target {
-            for e in t.entity_id.clone().into_vec() {
-                if let Err(err) = EntityId::new(e.clone()) {
-                    problems.push(format!("{}: action {n}: target {e:?}: {err}", a.id));
-                }
+        for e in target {
+            if let Err(err) = EntityId::new(e.clone()) {
+                problems.push(format!("{}: action {n}: target {e:?}: {err}", a.id));
             }
         }
         let mut strings = Vec::new();
-        for v in step.data.values() {
+        for v in data.values() {
             collect_strings(v, &mut strings);
         }
         for s in strings {
@@ -158,34 +174,53 @@ fn to_std(d: jiff::SignedDuration) -> Duration {
 impl Shared {
     fn emit(
         &self,
-        id: &str,
+        entry: &Entry,
         scheduled: Option<Timestamp>,
         started: Timestamp,
-        r: &Result<(), String>,
+        outcome: RunOutcome,
+        platform: Platform,
     ) {
-        self.deps.bus.send(Event::AutomationRan {
-            id: id.to_string(),
+        let record = RunRecord {
+            id: format!("{}@{}", entry.def.id, started.as_millisecond()),
+            automation: entry.def.id.clone(),
+            alias: entry.def.alias.clone(),
+            trigger: match platform {
+                Platform::Time => "time".to_string(),
+                Platform::Manual => "manual".to_string(),
+            },
             scheduled,
             started,
-            result: r.clone(),
+            finished: self.deps.clock.now(),
+            outcome,
+            steps: Vec::new(),
+        };
+        self.deps.bus.send(Event::AutomationRan {
+            record: Arc::new(record),
         });
     }
 
     async fn run_steps(&self, a: &Automation, platform: Platform) -> Result<(), String> {
         for (i, step) in a.actions.iter().enumerate() {
             let n = i + 1;
-            let fail = |e: String| format!("action {n} ({}): {e}", step.action);
+            let StepKind::Call {
+                action,
+                target: targets,
+                data,
+                ..
+            } = &step.kind
+            else {
+                return Err(format!("action {n}: only action calls are supported yet"));
+            };
+            let fail = |e: String| format!("action {n} ({action}): {e}");
             let (domain, name) =
-                split_action(&step.action).ok_or_else(|| fail("not domain.name".into()))?;
+                split_action(action).ok_or_else(|| fail("not domain.name".into()))?;
             let mut target = Vec::new();
-            if let Some(t) = &step.target {
-                for e in t.entity_id.clone().into_vec() {
-                    target.push(EntityId::new(e).map_err(|e| fail(e.to_string()))?);
-                }
+            for e in targets {
+                target.push(EntityId::new(e.clone()).map_err(|e| fail(e.to_string()))?);
             }
             let data = self
                 .templates
-                .render_value(&serde_json::Value::Object(step.data.clone()), platform)
+                .render_value(&serde_json::Value::Object(data.clone()), platform)
                 .map_err(fail)?;
             let call = ActionCall {
                 domain: domain.to_string(),
@@ -215,7 +250,11 @@ impl Shared {
             Ok(()) => tracing::info!(automation = %entry.def.id, "automation ran"),
             Err(e) => tracing::warn!(automation = %entry.def.id, error = %e, "automation failed"),
         }
-        self.emit(&entry.def.id, scheduled, started, &result);
+        let outcome = match &result {
+            Ok(()) => RunOutcome::Ok,
+            Err(e) => RunOutcome::Failed(e.clone()),
+        };
+        self.emit(entry, scheduled, started, outcome, platform);
         result
     }
 
@@ -239,8 +278,9 @@ impl Shared {
             let late = to_std(now.duration_since(deadline));
             if late > CATCH_UP {
                 tracing::warn!(automation = %entry.def.id, %deadline, ?late, "missed trigger");
-                let r = Err(format!("missed: due at {deadline}, woke {late:?} late"));
-                self.emit(&entry.def.id, Some(deadline), now, &r);
+                let outcome =
+                    RunOutcome::Missed(format!("missed: due at {deadline}, woke {late:?} late"));
+                self.emit(&entry, Some(deadline), now, outcome, Platform::Time);
             } else {
                 if !late.is_zero() {
                     tracing::info!(automation = %entry.def.id, ?late, "running late");

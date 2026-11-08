@@ -7,9 +7,9 @@ use async_trait::async_trait;
 use jiff::{SignedDuration, Timestamp};
 use lar_automation::runner::{CATCH_UP, MAX_SLEEP};
 use lar_automation::{RunError, Runner, RunnerDeps};
-use lar_config::{ActionStep, Automation, Mode, OneOrMany, Target, Trigger};
+use lar_config::{Automation, Common, Mode, Step, StepKind, Trigger};
 use lar_core::{ActionDispatcher, Bus, DispatchError, FakeClock};
-use lar_plugin_api::{ActionCall, Event};
+use lar_plugin_api::{ActionCall, Event, RunOutcome};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
@@ -45,27 +45,45 @@ fn base() -> Timestamp {
     "2026-11-07T20:00:00Z".parse().unwrap() // 12:00 in Los Angeles
 }
 
-fn step(action: &str, data: serde_json::Value) -> ActionStep {
-    ActionStep {
-        action: action.into(),
-        target: Some(Target {
-            entity_id: OneOrMany::One("light.porch".into()),
-        }),
-        data: data.as_object().cloned().unwrap_or_default(),
+fn step(action: &str, data: serde_json::Value) -> Step {
+    Step {
+        alias: None,
+        enabled: true,
+        continue_on_error: false,
+        kind: StepKind::Call {
+            action: action.into(),
+            target: vec!["light.porch".into()],
+            data: data.as_object().cloned().unwrap_or_default(),
+            response_variable: None,
+        },
     }
 }
 
-fn automation(id: &str, at: &str, actions: Vec<ActionStep>) -> Automation {
+fn automation(id: &str, at: &str, actions: Vec<Step>) -> Automation {
     Automation {
         id: id.into(),
         alias: None,
         description: None,
         triggers: vec![Trigger::Time {
-            at: at.into(),
-            weekday: OneOrMany::Many(vec![]),
+            at: vec![at.into()],
+            weekday: vec![],
+            common: Common {
+                id: None,
+                enabled: true,
+            },
         }],
+        conditions: vec![],
         actions,
         mode: Mode::Single,
+        max: None,
+    }
+}
+
+/// The record of the only `AutomationRan` event in `evs`.
+fn only_record(evs: &[Event]) -> &lar_plugin_api::RunRecord {
+    match evs {
+        [Event::AutomationRan { record }] => record,
+        other => panic!("unexpected events {other:?}"),
     }
 }
 
@@ -147,10 +165,9 @@ async fn fires_at_deadline_then_24h_later() {
     advance(Duration::from_secs(2)).await;
     assert_eq!(r.disp.calls().len(), 1);
     let evs = events(&mut r.rx);
-    assert!(matches!(
-        &evs[..],
-        [Event::AutomationRan { scheduled: Some(s), result: Ok(()), .. }] if *s == first
-    ));
+    let rec = only_record(&evs);
+    assert_eq!(rec.scheduled, Some(first));
+    assert_eq!(rec.outcome, RunOutcome::Ok);
     advance(23 * HOUR).await;
     assert_eq!(r.disp.calls().len(), 1);
     advance(2 * HOUR).await;
@@ -164,17 +181,11 @@ async fn jump_3h_past_deadline_is_missed_and_next_day_fires() {
     advance(MAX_SLEEP + Duration::from_secs(1)).await;
     assert!(r.disp.calls().is_empty());
     let evs = events(&mut r.rx);
-    match &evs[..] {
-        [
-            Event::AutomationRan {
-                result: Err(e),
-                scheduled: Some(_),
-                ..
-            },
-        ] => {
-            assert!(e.starts_with("missed"), "{e}");
-        }
-        other => panic!("unexpected events {other:?}"),
+    let rec = only_record(&evs);
+    assert!(rec.scheduled.is_some());
+    match &rec.outcome {
+        RunOutcome::Missed(e) => assert!(e.starts_with("missed"), "{e}"),
+        other => panic!("unexpected outcome {other:?}"),
     }
     // Wall clock is now ~15:05; the next 13:00 is about 22 h away.
     advance(21 * HOUR).await;
@@ -267,14 +278,9 @@ async fn dispatcher_error_stops_remaining_steps() {
     assert!(err.to_string().contains("light.turn_on"), "{err}");
     assert_eq!(r.disp.calls().len(), 1);
     let evs = events(&mut r.rx);
-    assert!(matches!(
-        &evs[..],
-        [Event::AutomationRan {
-            result: Err(_),
-            scheduled: None,
-            ..
-        }]
-    ));
+    let rec = only_record(&evs);
+    assert_eq!(rec.scheduled, None);
+    assert!(matches!(rec.outcome, RunOutcome::Failed(_)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -310,14 +316,9 @@ async fn run_now_runs_at_once_and_keeps_schedule() {
     assert_eq!(r.disp.calls().len(), 1);
     assert_eq!(r.runner.next_fires(), before);
     let evs = events(&mut r.rx);
-    assert!(matches!(
-        &evs[..],
-        [Event::AutomationRan {
-            scheduled: None,
-            result: Ok(()),
-            ..
-        }]
-    ));
+    let rec = only_record(&evs);
+    assert_eq!(rec.scheduled, None);
+    assert_eq!(rec.outcome, RunOutcome::Ok);
     assert!(matches!(
         r.runner.run_now("zzz").await,
         Err(RunError::UnknownAutomation(_))
@@ -345,9 +346,9 @@ fn validate_reports_every_problem_with_the_id() {
             step("light.on", serde_json::json!({"x": "{{ unclosed"})),
         ],
     );
-    a.actions[0].target = Some(Target {
-        entity_id: OneOrMany::One("not an id".into()),
-    });
+    if let StepKind::Call { target, .. } = &mut a.actions[0].kind {
+        *target = vec!["not an id".into()];
+    }
     let errs = Runner::validate(&[a, simple("ok")]).unwrap_err();
     assert!(errs.len() >= 4, "{errs:?}");
     assert!(errs.iter().all(|e| e.starts_with("bad: ")), "{errs:?}");

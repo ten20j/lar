@@ -8,6 +8,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_saphyr::{DefaultMessageFormatter, MessageFormatter};
 
+use crate::runs::RunRecord;
+
 /// Free-form key/value attributes attached to a state.
 pub type Attributes = serde_json::Map<String, serde_json::Value>;
 
@@ -132,14 +134,8 @@ pub enum Event {
     },
     /// An automation run finished (or was skipped as missed).
     AutomationRan {
-        /// The automation's id.
-        id: String,
-        /// The deadline it was due at; `None` for "run now".
-        scheduled: Option<jiff::Timestamp>,
-        /// When the run actually began.
-        started: jiff::Timestamp,
-        /// Success, or the error text.
-        result: Result<(), String>,
+        /// The full record of the run.
+        record: Arc<RunRecord>,
     },
 }
 
@@ -152,6 +148,15 @@ pub struct EntityDesc {
     pub name: Option<String>,
 }
 
+/// Whether an action is aimed at entities (routed by who owns each target, D1) or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionKind {
+    /// Has no target; one plugin owns the whole `domain.name`.
+    Service,
+    /// Aimed at entities; routed to the plugin that owns each target.
+    Entity,
+}
+
 /// An action a plugin handles: domain "notify" + name "ntfy" is `notify.ntfy`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionDesc {
@@ -159,6 +164,28 @@ pub struct ActionDesc {
     pub domain: String,
     /// The action's name, for example `ntfy`.
     pub name: String,
+    /// Whether the action is routed by target entity.
+    pub kind: ActionKind,
+}
+
+impl ActionDesc {
+    /// A targetless action such as `notify.pushover` or `home_connect.refresh`.
+    pub fn service(domain: &str, name: &str) -> Self {
+        Self {
+            domain: domain.to_string(),
+            name: name.to_string(),
+            kind: ActionKind::Service,
+        }
+    }
+
+    /// An entity action such as `switch.turn_on` or `select.select_option`.
+    pub fn entity(domain: &str, name: &str) -> Self {
+        Self {
+            domain: domain.to_string(),
+            name: name.to_string(),
+            kind: ActionKind::Entity,
+        }
+    }
 }
 
 /// A request to run an action.
@@ -184,7 +211,7 @@ pub struct Setup {
 }
 
 /// A plugin's YAML file, unparsed.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginConfig {
     /// Where the file lives, for error messages.
     pub path: PathBuf,
@@ -242,11 +269,93 @@ pub enum PublishError {
     /// The state string exceeds [`MAX_STATE_LEN`].
     #[error("state is longer than 255 characters")]
     TooLong,
+    /// Another plugin already owns this entity.
+    #[error("{entity} is already owned by {owner}")]
+    OwnedByOther {
+        /// The contested entity.
+        entity: EntityId,
+        /// The domain of the plugin that owns it.
+        owner: String,
+    },
+}
+
+/// A boxed, sendable future, so traits can return futures without `async fn`.
+pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// Lowercase ASCII letters, digits and '_'. Other characters become '_', runs collapse, the ends
+/// are trimmed, and an empty result becomes "unnamed".
+pub fn slugify(name: &str) -> String {
+    let mut out = String::new();
+    let mut pending_sep = false;
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            if pending_sep && !out.is_empty() {
+                out.push('_');
+            }
+            pending_sep = false;
+            out.push(c.to_ascii_lowercase());
+        } else {
+            pending_sep = true;
+        }
+    }
+    if out.is_empty() {
+        "unnamed".to_string()
+    } else {
+        out
+    }
+}
+
+/// Replaces each secret value with `<secret>`. Longest values first, empty values ignored.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Redactor(Vec<String>);
+
+impl Redactor {
+    /// Builds a redactor; empty values are dropped and the rest sorted longest first.
+    pub fn new(values: Vec<String>) -> Self {
+        let mut values: Vec<String> = values.into_iter().filter(|v| !v.is_empty()).collect();
+        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        values.dedup();
+        Self(values)
+    }
+
+    /// `s` with every secret value replaced by `<secret>`.
+    pub fn apply(&self, s: &str) -> String {
+        let mut out = s.to_string();
+        for v in &self.0 {
+            out = out.replace(v.as_str(), "<secret>");
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slugify_examples() {
+        assert_eq!(slugify("Dishwasher"), "dishwasher");
+        assert_eq!(slugify("LG Dryer 2"), "lg_dryer_2");
+        assert_eq!(slugify(" Ève's  room "), "ve_s_room");
+        assert_eq!(slugify("!!!"), "unnamed");
+        assert_eq!(slugify(""), "unnamed");
+    }
+
+    #[test]
+    fn redactor_longest_first_and_ignores_empty() {
+        let r = Redactor::new(vec!["abc".into(), String::new(), "abcdef".into()]);
+        assert_eq!(r.apply("x abcdef y abc"), "x <secret> y <secret>");
+        assert_eq!(Redactor::new(vec![String::new()]).apply("same"), "same");
+    }
+
+    #[test]
+    fn action_desc_constructors() {
+        assert_eq!(ActionDesc::service("notify", "x").kind, ActionKind::Service);
+        assert_eq!(
+            ActionDesc::entity("switch", "turn_on").kind,
+            ActionKind::Entity
+        );
+    }
 
     #[test]
     fn entity_id_valid() {

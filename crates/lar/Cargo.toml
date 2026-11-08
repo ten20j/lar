@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["ntfy", "store-sqlite"]
+default = ["store-sqlite", "ntfy", "ui"]
 ntfy = ["dep:lar-plugin-ntfy"]
 store-sqlite = ["lar-store/sqlite"]
 store-redb = ["lar-store/redb"]

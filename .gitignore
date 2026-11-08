@@ -36,3 +36,4 @@ bench/.measure.lock
 
 # Git worktrees that Claude Code agents work in
 .claude/worktrees/
+api-token

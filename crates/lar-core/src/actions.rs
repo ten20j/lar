@@ -5,8 +5,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use lar_plugin_api::{ActionCall, ActionDesc, Ctx, Integration};
+use lar_plugin_api::{ActionCall, ActionDesc, ActionKind, Ctx, Integration};
 
+use crate::backend::CoreBackend;
 use crate::{ActionDispatcher, DispatchError};
 
 /// How long one action call may run before it is aborted.
@@ -17,19 +18,30 @@ struct Handler {
     owner: &'static str,
     plugin: Arc<dyn Integration>,
     ctx: Ctx,
+    kind: ActionKind,
 }
 
 /// Maps `domain.name` to the plugin that handles it.
-#[derive(Default)]
 pub struct ActionRegistry {
     // Plugins register after a (possibly retried) setup, long after the registry is shared.
     handlers: RwLock<HashMap<String, Handler>>,
+    /// Entity routing asks this who owns a target (D1); card A uses it.
+    #[allow(dead_code)]
+    owners: Arc<CoreBackend>,
 }
 
 impl ActionRegistry {
-    /// An empty registry.
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty registry; `owners` tells entity actions which plugin owns each target.
+    pub fn new(owners: Arc<CoreBackend>) -> Self {
+        Self {
+            handlers: RwLock::new(HashMap::new()),
+            owners,
+        }
+    }
+
+    /// Removes everything `owner` registered.
+    pub fn unregister(&self, _owner: &'static str) {
+        todo!("card A")
     }
 
     /// Registers every action of one plugin, all or nothing. Fails with a message naming the
@@ -60,6 +72,7 @@ impl ActionRegistry {
                     owner,
                     plugin: Arc::clone(&plugin),
                     ctx: ctx.clone(),
+                    kind: a.kind,
                 },
             );
         }
@@ -82,6 +95,7 @@ impl ActionDispatcher for ActionRegistry {
         let (owner, plugin, ctx) = {
             let map = self.handlers.read().unwrap_or_else(PoisonError::into_inner);
             match map.get(&key) {
+                Some(h) if h.kind == ActionKind::Entity => todo!("card A: entity routing"),
                 Some(h) => (h.owner, Arc::clone(&h.plugin), h.ctx.clone()),
                 None => return Err(DispatchError::UnknownAction(key)),
             }

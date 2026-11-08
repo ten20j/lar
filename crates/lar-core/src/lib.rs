@@ -5,6 +5,7 @@ pub mod backend;
 pub mod bus;
 pub mod clock;
 pub mod http;
+pub mod kv;
 pub mod state;
 pub mod supervisor;
 
@@ -17,6 +18,7 @@ pub use actions::ActionRegistry;
 pub use backend::CoreBackend;
 pub use bus::Bus;
 pub use clock::{Clock, FakeClock, SystemClock};
+pub use kv::{Kv, KvError, MemoryKv};
 pub use state::StateMachine;
 pub use supervisor::{Supervisor, SupervisorDeps};
 
@@ -41,6 +43,20 @@ pub enum DispatchError {
     /// No plugin registered the action.
     #[error("no plugin handles {0}")]
     UnknownAction(String),
+    /// The action is aimed at entities but the call named none.
+    #[error("{0} needs a target entity")]
+    NoTarget(String),
+    /// A target entity is not known to any plugin.
+    #[error("unknown entity {0}")]
+    UnknownEntity(String),
+    /// The target's plugin does not handle this action.
+    #[error("{entity} does not support {action}")]
+    NotSupported {
+        /// The target entity.
+        entity: String,
+        /// The action, as `domain.name`.
+        action: String,
+    },
     /// The plugin took too long.
     #[error("{action} timed out after {secs} s")]
     Timeout {

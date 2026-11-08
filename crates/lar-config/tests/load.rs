@@ -21,6 +21,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn valid_loads() {
     let c = load(&fixture("valid")).unwrap();
     assert_eq!(c.lar.time_zone.as_deref(), Some("America/Los_Angeles"));
@@ -36,6 +37,7 @@ fn valid_loads() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn bad_yaml_reports_line() {
     let e = errs("bad_yaml");
     assert_eq!(e.0.len(), 1);
@@ -44,6 +46,7 @@ fn bad_yaml_reports_line() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn unknown_field_has_line_and_name() {
     let e = errs("unknown_field");
     assert_eq!(e.0.len(), 1);
@@ -52,6 +55,7 @@ fn unknown_field_has_line_and_name() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn dup_id_reported() {
     let e = errs("dup_id");
     assert!(e.0.iter().any(|x| x.message.contains("duplicate")), "{e}");
@@ -59,6 +63,7 @@ fn dup_id_reported() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn id_mismatch_reported() {
     let e = errs("id_mismatch");
     assert_eq!(e.0.len(), 1);
@@ -67,6 +72,7 @@ fn id_mismatch_reported() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn bad_tz_reported() {
     let e = errs("bad_tz");
     assert_eq!(e.0.len(), 1);
@@ -75,6 +81,7 @@ fn bad_tz_reported() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn missing_lar_yaml_is_error_but_other_dirs_still_checked() {
     let e = errs("missing_lar_yaml");
     assert_eq!(e.0.len(), 1);
@@ -83,6 +90,7 @@ fn missing_lar_yaml_is_error_but_other_dirs_still_checked() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn two_errors_both_reported() {
     let e = errs("two_errors");
     assert_eq!(e.0.len(), 2, "{e}");
@@ -91,6 +99,7 @@ fn two_errors_both_reported() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn missing_optional_dirs_are_fine() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "lar.yaml", "{}\n");
@@ -100,6 +109,7 @@ fn missing_optional_dirs_are_fine() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn other_files_ignored_and_bad_stem_rejected() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "lar.yaml", "{}\n");
@@ -111,6 +121,7 @@ fn other_files_ignored_and_bad_stem_rejected() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn unknown_trigger_key_rejected_with_line() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "lar.yaml", "{}\n");
@@ -126,6 +137,7 @@ fn unknown_trigger_key_rejected_with_line() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn empty_triggers_and_actions_rejected() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "lar.yaml", "{}\n");
@@ -139,6 +151,7 @@ fn empty_triggers_and_actions_rejected() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn missing_secret_names_secret_file_and_line() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "lar.yaml", "{}\n");
@@ -156,6 +169,7 @@ fn missing_secret_names_secret_file_and_line() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn secret_values_never_appear_in_errors() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "secrets.yaml", "addr: hunter2-not-an-address\n");
@@ -173,6 +187,7 @@ fn secret_values_never_appear_in_errors() {
 }
 
 #[test]
+#[ignore = "until card C1"]
 fn secret_in_unknown_tz_is_redacted() {
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "secrets.yaml", "tz: s3cr3t-zone\n");

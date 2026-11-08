@@ -1,6 +1,6 @@
 //! The plugin supervisor: sets plugins up, runs them, and restarts them when they fail.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lar_plugin_api::{Ctx, CtxBackend, EntityId, Health, Integration, PluginConfig, Setup};
@@ -12,6 +12,7 @@ use crate::actions::ActionRegistry;
 use crate::backend::CoreBackend;
 use crate::bus::Bus;
 use crate::clock::Clock;
+use crate::kv::Kv;
 use crate::state::StateMachine;
 
 /// How long a plugin's `setup` may take.
@@ -38,6 +39,8 @@ pub struct SupervisorDeps {
     pub http: reqwest::Client,
     /// Cancelled at shutdown.
     pub cancel: CancellationToken,
+    /// Durable key-value storage behind the plugins' `Ctx::kv_*`.
+    pub kv: Arc<dyn Kv>,
 }
 
 /// Aborts the task when dropped, so aborting a supervisor task never leaves a plugin's
@@ -201,8 +204,9 @@ fn describe(e: tokio::task::JoinError) -> String {
 /// Runs plugins and restarts them when they fail.
 pub struct Supervisor {
     shared: Arc<Shared>,
-    domains: Vec<&'static str>,
-    tasks: JoinSet<()>,
+    // Plain locks, never held across an await: `apply` adds plugins after `start` returned.
+    domains: Mutex<Vec<&'static str>>,
+    tasks: Mutex<JoinSet<()>>,
 }
 
 impl Supervisor {
@@ -211,13 +215,14 @@ impl Supervisor {
     pub async fn start(
         plugins: Vec<(Box<dyn Integration>, PluginConfig)>,
         deps: SupervisorDeps,
-    ) -> (Supervisor, Arc<ActionRegistry>) {
+    ) -> (Arc<Supervisor>, Arc<ActionRegistry>) {
         let backend = Arc::new(CoreBackend::new(
             Arc::clone(&deps.states),
             deps.bus.clone(),
             Arc::clone(&deps.clock),
+            Arc::clone(&deps.kv),
         ));
-        let registry = Arc::new(ActionRegistry::new());
+        let registry = Arc::new(ActionRegistry::new(Arc::clone(&backend)));
         let shared = Arc::new(Shared {
             backend: Arc::clone(&backend),
             registry: Arc::clone(&registry),
@@ -253,17 +258,36 @@ impl Supervisor {
                 }
             }
         }
-        let supervisor = Supervisor {
+        let supervisor = Arc::new(Supervisor {
             shared,
-            domains,
-            tasks,
-        };
+            domains: Mutex::new(domains),
+            tasks: Mutex::new(tasks),
+        });
         (supervisor, registry)
     }
 
-    /// Each plugin's current health.
+    /// Starts a plugin, or replaces a running one with a fresh instance and config (D8).
+    /// Err carries the setup error; on a retryable error the plugin keeps retrying in the background.
+    pub async fn apply(
+        &self,
+        _plugin: Box<dyn Integration>,
+        _config: PluginConfig,
+    ) -> Result<(), String> {
+        todo!("card A")
+    }
+
+    /// Runs `setup` against a throwaway context (no states, no registry, kv always empty).
+    pub async fn validate(
+        _plugin: Box<dyn Integration>,
+        _config: &PluginConfig,
+    ) -> Result<Setup, String> {
+        todo!("card A")
+    }
+
+    /// Each plugin's current health, sorted by domain.
     pub fn health(&self) -> Vec<(&'static str, Health)> {
-        self.domains
+        let domains = self.domains.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out: Vec<(&'static str, Health)> = domains
             .iter()
             .map(|&d| {
                 let h = self
@@ -273,23 +297,25 @@ impl Supervisor {
                     .unwrap_or_else(|| Health::Down("starting".to_owned()));
                 (d, h)
             })
-            .collect()
+            .collect();
+        out.sort_by_key(|(d, _)| *d);
+        out
     }
 
     /// Cancels, waits up to 5 s, then aborts what's left.
-    pub async fn shutdown(mut self) {
+    pub async fn shutdown(&self) {
         self.shared.cancel.cancel();
+        // Taken out so the lock is not held across an await.
+        let mut tasks =
+            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
         let drained = tokio::time::timeout(SHUTDOWN_GRACE, async {
-            while self.tasks.join_next().await.is_some() {}
+            while tasks.join_next().await.is_some() {}
         })
         .await;
         if drained.is_err() {
-            warn!(
-                "{} plugin task(s) ignored shutdown; aborting",
-                self.tasks.len()
-            );
-            self.tasks.abort_all();
-            while self.tasks.join_next().await.is_some() {}
+            warn!("{} plugin task(s) ignored shutdown; aborting", tasks.len());
+            tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
         }
     }
 }

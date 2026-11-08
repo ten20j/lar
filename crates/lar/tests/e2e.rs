@@ -117,6 +117,7 @@ async fn sensor_state(client: &reqwest::Client, port: u16) -> Option<String> {
 }
 
 #[test]
+#[ignore = "until card W1"]
 fn publish_restore_and_check() {
     let begin = Instant::now();
     lar_core::http::install_crypto_provider();

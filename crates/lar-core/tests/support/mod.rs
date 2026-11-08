@@ -135,10 +135,7 @@ impl Integration for TestPlugin {
             actions: self
                 .actions
                 .iter()
-                .map(|(d, n)| ActionDesc {
-                    domain: (*d).into(),
-                    name: (*n).into(),
-                })
+                .map(|(d, n)| ActionDesc::service(d, n))
                 .collect(),
         })
     }

@@ -1,11 +1,14 @@
 //! Test helpers for plugin authors (feature `testing`).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio_util::sync::CancellationToken;
 
 use crate::ctx::{Ctx, CtxBackend};
-use crate::types::{Attributes, EntityId, Health, PublishError};
+use crate::types::{
+    Attributes, BoxFuture, EntityDesc, EntityId, Health, PluginError, PublishError,
+};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panicking test thread must not hide what was recorded.
@@ -18,6 +21,10 @@ pub struct FakeBackend {
     pub published: Mutex<Vec<(EntityId, String, Attributes)>>,
     /// Every health value set, in order.
     pub health: Mutex<Vec<Health>>,
+    /// Every `add_entities` call's entities, in order.
+    pub added: Mutex<Vec<EntityDesc>>,
+    /// Keys as the plugin wrote them, without a namespace.
+    pub kv: Mutex<BTreeMap<String, Vec<u8>>>,
     now: Mutex<jiff::Timestamp>,
 }
 
@@ -27,6 +34,8 @@ impl FakeBackend {
         Self {
             published: Mutex::new(Vec::new()),
             health: Mutex::new(Vec::new()),
+            added: Mutex::new(Vec::new()),
+            kv: Mutex::new(BTreeMap::new()),
             now: Mutex::new(jiff::Timestamp::from_second(1_767_225_600).unwrap_or_default()),
         }
     }
@@ -61,6 +70,28 @@ impl CtxBackend for FakeBackend {
 
     fn now(&self) -> jiff::Timestamp {
         *lock(&self.now)
+    }
+
+    fn add_entities(
+        &self,
+        _domain: &'static str,
+        entities: &[EntityDesc],
+    ) -> Result<(), PublishError> {
+        lock(&self.added).extend_from_slice(entities);
+        Ok(())
+    }
+
+    fn kv_get(
+        &self,
+        _domain: &'static str,
+        key: &str,
+    ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>> {
+        let value = lock(&self.kv).get(key).cloned();
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn kv_put(&self, _domain: &'static str, key: &str, value: Vec<u8>) {
+        lock(&self.kv).insert(key.to_string(), value);
     }
 }
 
@@ -104,6 +135,30 @@ mod tests {
             vec![(id, "on".to_string(), attrs)]
         );
         assert_eq!(*backend.health.lock().unwrap(), vec![Health::Ok]);
+    }
+
+    #[tokio::test]
+    async fn fake_backend_records_added_entities_and_kv() {
+        let (ctx, backend, _cancel) = fake_ctx("demo");
+        let desc = EntityDesc {
+            id: EntityId::new("sensor.a").unwrap(),
+            name: None,
+        };
+        ctx.add_entities(std::slice::from_ref(&desc)).unwrap();
+        assert_eq!(*backend.added.lock().unwrap(), vec![desc]);
+
+        assert_eq!(ctx.kv_get("k").await.unwrap(), None);
+        ctx.kv_put("k", b"v".to_vec());
+        ctx.kv_put_json("j", &vec![1, 2]);
+        assert_eq!(ctx.kv_get("k").await.unwrap(), Some(b"v".to_vec()));
+        assert_eq!(
+            ctx.kv_get_json::<Vec<i32>>("j").await.unwrap(),
+            Some(vec![1, 2])
+        );
+        assert_eq!(
+            backend.kv.lock().unwrap().keys().collect::<Vec<_>>(),
+            vec!["j", "k"]
+        );
     }
 
     #[test]

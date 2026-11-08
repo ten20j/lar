@@ -128,10 +128,7 @@ impl Integration for Ntfy {
                 id: entity_id()?,
                 name: Some("ntfy last message".into()),
             }],
-            actions: vec![ActionDesc {
-                domain: "notify".into(),
-                name: "ntfy".into(),
-            }],
+            actions: vec![ActionDesc::service("notify", "ntfy")],
         })
     }
 
