@@ -1000,6 +1000,8 @@ Each X agent owns only its findings file, plus new files it creates (for example
 
 ## 13. What Jim needs to provide
 
+> **Answers so far (2026-11-07):** Rust is installed and the Xcode license accepted. Time zone: PST (`America/Los_Angeles`). **No Raspberry Pi**: card J's live runs, experiment X3's runtime numbers and the Pi half of the soak can't run, so Linux targets are measured by size only (cross-built) and the Pi Zero 2 W claim stays untested. zig and cargo-zigbuild: approved. GitHub repo: later, so CI is written but hasn't run.
+
 **Before wave 0**
 - **Install Rust** (it isn't on the Mac mini yet), using the official installer:
   ```bash
