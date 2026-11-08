@@ -1,6 +1,6 @@
 # Lar Phase 2: implementation plan (Dyson heaters off in the morning)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 7, "the main plan") and [phase-1-plan.md](phase-1-plan.md) ("the Phase 1 plan"), whose code this builds on. Covers Phase 2 only (main plan §4.2 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: not started.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 7, "the main plan") and [phase-1-plan.md](phase-1-plan.md) ("the Phase 1 plan"), whose code this builds on. Covers Phase 2 only (main plan §4.2 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: waves 0–4 (agent cards) merged on 2026-11-08; L0 and wave 5 (with Jim) not started. See §15.*
 
 ---
 
@@ -1002,8 +1002,8 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 
 ## 12. Exit checklist
 
-- [ ] Every wave merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS, with no change to `deny.toml`.
-- [ ] G's ten scenarios and E's end-to-end test pass; CI is green.
+- [x] Every agent wave (0–4) merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS, with no change to `deny.toml` (2026-11-08: 710 passed, 6 ignored).
+- [ ] G's ten scenarios and E's end-to-end test pass (done locally); CI is green (not pushed yet).
 - [ ] L0's answers are recorded in §2.4.
 - [ ] Both Dysons are connected in Lar, and their states match HA's (§11 step 3).
 - [ ] Both are controlled once from the web UI and once from `lar call` (§11 step 4).
@@ -1043,3 +1043,20 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 | Dyson firmware changes the local protocol | It has been stable since libdyson was written; `dyson_live` and the probe give a quick check; HA's integration would break the same way, so the community notices fast |
 | Credentials leak through the import or the logs | They're only in `secrets.yaml` (mode 0600); every type that holds one redacts its `Debug`; tests check logs and output; the HA file copy is deleted after import |
 | Parallel agents fill the disk or the memory | At most 3 at once, one target directory each, deleted after merging, `df -h` before each batch, no release builds before E |
+
+---
+
+## 15. Progress log
+
+**2026-11-08: waves 0–4 merged on `main`** (F0, MQ1, DM, U, MQ2, MD, IM, CS, G, IC, DC, E; Sonnet agents in worktrees, at most 3 at once). Whole workspace: fmt, clippy `-D warnings`, `cargo deny check` clean; `cargo test --workspace --all-features --no-fail-fast` 710 passed, 6 ignored.
+
+Decisions and deviations the orchestrator accepted:
+- **L0 has not run.** §5.8 uses the guessed ids `climate.evelyn_s_room` / `climate.office`; the MQTT default stays 3.1; no fixtures in `plugins/dyson/tests/fixtures/` yet (DM's fixture test passes when the directory is missing). L0.1–L0.4 must run before wave 5, and §5.8 / `dev/{live,ci}-config/automations/wakeup.yaml` patched if HA's names differ.
+- F0: `--host` is one repeated flag for both import forms; "exactly one `--host` with `--wifi-ssid`" is checked at runtime by IC.
+- DM: `render` has no host parameter, so DC adds the `host` attribute on `binary_sensor.<p>_connected` after rendering. An unsupported action's error is `<entity id>: <role label> does not support <action>`.
+- IM's duplicated serial/product-type helpers were folded into `config.rs` (`pub(crate)`).
+- DC: the MQTT connect and ack timeouts follow `Timings::first_state` and `refresh_wait` (10 s and 5 s in production, as lar-mqtt's defaults).
+- E: `dyson_live` now takes a config directory (`LAR_DYSON_LIVE_CONFIG`) and resolves `!secret`; `lar-config` became a dev-dependency of the plugin. Startup and idle were measured on API port 18124 because the live service holds 8124. The `rumqttc` size comparison was skipped (needed network and a large build).
+- Footprint on the Mac with mocks (`bench/BASELINE.md`, Phase 2): binary 5.82 MB (+4.8 %), READY p50 12 ms, idle RSS p50 5.36 MB; `lar_mqtt` 24 KiB and `lar_plugin_dyson` 102 KiB of `.text`. The real-device measurement is wave 5 step 5.
+
+Next: L0 with Jim, then wave 5 (§11).
