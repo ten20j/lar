@@ -1,0 +1,355 @@
+//! Timer loop and runner tests: paused tokio time, `FakeClock`, a recording dispatcher.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use jiff::{SignedDuration, Timestamp};
+use lar_automation::runner::{CATCH_UP, MAX_SLEEP};
+use lar_automation::{RunError, Runner, RunnerDeps};
+use lar_config::{ActionStep, Automation, Mode, OneOrMany, Target, Trigger};
+use lar_core::{ActionDispatcher, Bus, DispatchError, FakeClock};
+use lar_plugin_api::{ActionCall, Event};
+use tokio::sync::{Notify, broadcast};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Default)]
+struct FakeDispatcher {
+    calls: Mutex<Vec<ActionCall>>,
+    fail_on: Mutex<Option<String>>,
+    gate: Option<Arc<Notify>>,
+}
+
+impl FakeDispatcher {
+    fn calls(&self) -> Vec<ActionCall> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl ActionDispatcher for FakeDispatcher {
+    async fn call(&self, call: ActionCall) -> Result<serde_json::Value, DispatchError> {
+        let key = format!("{}.{}", call.domain, call.name);
+        self.calls.lock().unwrap().push(call);
+        if let Some(g) = &self.gate {
+            g.notified().await;
+        }
+        if self.fail_on.lock().unwrap().as_deref() == Some(&key) {
+            return Err(DispatchError::UnknownAction(key));
+        }
+        Ok(serde_json::Value::Null)
+    }
+}
+
+fn base() -> Timestamp {
+    "2026-11-07T20:00:00Z".parse().unwrap() // 12:00 in Los Angeles
+}
+
+fn step(action: &str, data: serde_json::Value) -> ActionStep {
+    ActionStep {
+        action: action.into(),
+        target: Some(Target {
+            entity_id: OneOrMany::One("light.porch".into()),
+        }),
+        data: data.as_object().cloned().unwrap_or_default(),
+    }
+}
+
+fn automation(id: &str, at: &str, actions: Vec<ActionStep>) -> Automation {
+    Automation {
+        id: id.into(),
+        alias: None,
+        description: None,
+        triggers: vec![Trigger::Time {
+            at: at.into(),
+            weekday: OneOrMany::Many(vec![]),
+        }],
+        actions,
+        mode: Mode::Single,
+    }
+}
+
+struct Rig {
+    clock: Arc<FakeClock>,
+    disp: Arc<FakeDispatcher>,
+    rx: broadcast::Receiver<Event>,
+    cancel: CancellationToken,
+    runner: Arc<Runner>,
+}
+
+fn rig_with(autos: Vec<Automation>, disp: FakeDispatcher) -> Rig {
+    let clock = FakeClock::new(base());
+    let disp = Arc::new(disp);
+    let bus = Bus::new();
+    let rx = bus.subscribe();
+    let cancel = CancellationToken::new();
+    let runner = Runner::start(
+        autos,
+        RunnerDeps {
+            clock: clock.clone(),
+            tz: jiff::tz::TimeZone::get("America/Los_Angeles").unwrap(),
+            dispatcher: disp.clone(),
+            bus,
+            cancel: cancel.clone(),
+        },
+    )
+    .unwrap();
+    Rig {
+        clock,
+        disp,
+        rx,
+        cancel,
+        runner: Arc::new(runner),
+    }
+}
+
+fn rig(autos: Vec<Automation>) -> Rig {
+    rig_with(autos, FakeDispatcher::default())
+}
+
+/// Lets spawned tasks run.
+async fn settle() {
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn advance(d: Duration) {
+    tokio::time::sleep(d).await;
+    settle().await;
+}
+
+fn events(rx: &mut broadcast::Receiver<Event>) -> Vec<Event> {
+    let mut v = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        v.push(e);
+    }
+    v
+}
+
+fn simple(id: &str) -> Automation {
+    automation(
+        id,
+        "13:00",
+        vec![step("light.turn_on", serde_json::json!({}))],
+    )
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+#[tokio::test(start_paused = true)]
+async fn fires_at_deadline_then_24h_later() {
+    let mut r = rig(vec![simple("a")]);
+    let first: Timestamp = "2026-11-07T21:00:00Z".parse().unwrap();
+    assert_eq!(r.runner.next_fires(), vec![("a".to_string(), first)]);
+    advance(HOUR - Duration::from_secs(1)).await;
+    assert!(r.disp.calls().is_empty());
+    advance(Duration::from_secs(2)).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    let evs = events(&mut r.rx);
+    assert!(matches!(
+        &evs[..],
+        [Event::AutomationRan { scheduled: Some(s), result: Ok(()), .. }] if *s == first
+    ));
+    advance(23 * HOUR).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    advance(2 * HOUR).await;
+    assert_eq!(r.disp.calls().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn jump_3h_past_deadline_is_missed_and_next_day_fires() {
+    let mut r = rig(vec![simple("a")]);
+    r.clock.jump(SignedDuration::from_hours(3));
+    advance(MAX_SLEEP + Duration::from_secs(1)).await;
+    assert!(r.disp.calls().is_empty());
+    let evs = events(&mut r.rx);
+    match &evs[..] {
+        [
+            Event::AutomationRan {
+                result: Err(e),
+                scheduled: Some(_),
+                ..
+            },
+        ] => {
+            assert!(e.starts_with("missed"), "{e}");
+        }
+        other => panic!("unexpected events {other:?}"),
+    }
+    // Wall clock is now ~15:05; the next 13:00 is about 22 h away.
+    advance(21 * HOUR).await;
+    assert!(r.disp.calls().is_empty());
+    advance(2 * HOUR).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    assert!(CATCH_UP > Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn jump_10min_past_runs_once_late() {
+    let r = rig(vec![simple("a")]);
+    r.clock.jump(SignedDuration::from_secs(60 * 70));
+    advance(MAX_SLEEP + Duration::from_secs(1)).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    advance(2 * HOUR).await;
+    assert_eq!(r.disp.calls().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn backward_jump_does_not_fire_early_or_twice() {
+    let r = rig(vec![simple("a")]);
+    r.clock.jump(SignedDuration::from_hours(-1));
+    advance(MAX_SLEEP + Duration::from_secs(1)).await;
+    // Monotonic time is far from an hour away, wall time is two hours short.
+    advance(HOUR).await;
+    assert!(r.disp.calls().is_empty());
+    advance(HOUR + Duration::from_secs(10 * 60)).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    advance(3 * HOUR).await;
+    assert_eq!(r.disp.calls().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn templates_render_now_and_trigger_and_undefined_fails() {
+    let good = automation(
+        "good",
+        "13:00",
+        vec![step(
+            "notify.ntfy",
+            serde_json::json!({
+                "message": "{{ now() }} {{ trigger.platform }}",
+                "nested": {"list": ["{{ trigger.platform }}", 7, true]},
+            }),
+        )],
+    );
+    let bad = automation(
+        "bad",
+        "13:00",
+        vec![step(
+            "notify.ntfy",
+            serde_json::json!({"message": "{{ nope }}"}),
+        )],
+    );
+    let r = rig(vec![good, bad]);
+    r.runner.run_now("good").await.unwrap();
+    let calls = r.disp.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].domain.as_str(), calls[0].name.as_str()),
+        ("notify", "ntfy")
+    );
+    assert_eq!(calls[0].target[0].to_string(), "light.porch");
+    assert_eq!(
+        calls[0].data,
+        serde_json::json!({
+            "message": "2026-11-07T12:00:00-08:00 manual",
+            "nested": {"list": ["manual", 7, true]},
+        })
+    );
+    let err = r.runner.run_now("bad").await.unwrap_err();
+    assert!(matches!(err, RunError::Failed(_)), "{err}");
+    assert_eq!(r.disp.calls().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dispatcher_error_stops_remaining_steps() {
+    let a = automation(
+        "a",
+        "13:00",
+        vec![
+            step("light.turn_on", serde_json::json!({})),
+            step("notify.ntfy", serde_json::json!({})),
+        ],
+    );
+    let disp = FakeDispatcher::default();
+    *disp.fail_on.lock().unwrap() = Some("light.turn_on".into());
+    let mut r = rig_with(vec![a], disp);
+    let err = r.runner.run_now("a").await.unwrap_err();
+    assert!(err.to_string().contains("light.turn_on"), "{err}");
+    assert_eq!(r.disp.calls().len(), 1);
+    let evs = events(&mut r.rx);
+    assert!(matches!(
+        &evs[..],
+        [Event::AutomationRan {
+            result: Err(_),
+            scheduled: None,
+            ..
+        }]
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn single_mode_skips_overlapping_run() {
+    let gate = Arc::new(Notify::new());
+    let disp = FakeDispatcher {
+        gate: Some(gate.clone()),
+        ..Default::default()
+    };
+    let r = rig_with(vec![simple("a")], disp);
+    let runner = r.runner.clone();
+    let manual = tokio::spawn(async move { runner.run_now("a").await });
+    settle().await;
+    assert_eq!(r.disp.calls().len(), 1);
+    assert!(matches!(
+        r.runner.run_now("a").await,
+        Err(RunError::AlreadyRunning(_))
+    ));
+    // The 13:00 timer fires while the manual run is still blocked: skipped.
+    advance(HOUR + Duration::from_secs(5)).await;
+    assert_eq!(r.disp.calls().len(), 1);
+    gate.notify_one();
+    manual.await.unwrap().unwrap();
+    advance(Duration::from_secs(1)).await;
+    assert_eq!(r.disp.calls().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_now_runs_at_once_and_keeps_schedule() {
+    let mut r = rig(vec![simple("a")]);
+    let before = r.runner.next_fires();
+    r.runner.run_now("a").await.unwrap();
+    assert_eq!(r.disp.calls().len(), 1);
+    assert_eq!(r.runner.next_fires(), before);
+    let evs = events(&mut r.rx);
+    assert!(matches!(
+        &evs[..],
+        [Event::AutomationRan {
+            scheduled: None,
+            result: Ok(()),
+            ..
+        }]
+    ));
+    assert!(matches!(
+        r.runner.run_now("zzz").await,
+        Err(RunError::UnknownAutomation(_))
+    ));
+    advance(HOUR + Duration::from_secs(1)).await;
+    assert_eq!(r.disp.calls().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_stops_every_timer() {
+    let r = rig(vec![simple("a"), simple("b")]);
+    r.cancel.cancel();
+    r.runner.join().await;
+    advance(48 * HOUR).await;
+    assert!(r.disp.calls().is_empty());
+}
+
+#[test]
+fn validate_reports_every_problem_with_the_id() {
+    let mut a = automation(
+        "bad",
+        "25:00",
+        vec![
+            step("nodot", serde_json::json!({})),
+            step("light.on", serde_json::json!({"x": "{{ unclosed"})),
+        ],
+    );
+    a.actions[0].target = Some(Target {
+        entity_id: OneOrMany::One("not an id".into()),
+    });
+    let errs = Runner::validate(&[a, simple("ok")]).unwrap_err();
+    assert!(errs.len() >= 4, "{errs:?}");
+    assert!(errs.iter().all(|e| e.starts_with("bad: ")), "{errs:?}");
+    assert!(Runner::validate(&[simple("ok")]).is_ok());
+}
