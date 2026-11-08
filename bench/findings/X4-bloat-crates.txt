@@ -1,0 +1,53 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling lar-plugin-api v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-plugin-api)
+   Compiling lar-core v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-core)
+   Compiling lar-config v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-config)
+   Compiling lar-api v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-api)
+   Compiling lar-automation v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-automation)
+   Compiling lar-store v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar-store)
+   Compiling lar-plugin-ntfy v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/plugins/ntfy)
+   Compiling lar v0.1.0 (/Users/jimhe/github/lars/.claude/worktrees/agent-ae7bd039a41a1b5ed/crates/lar)
+    Finished `bloat` profile [optimized] target(s) in 39.67s
+    Analyzing /Users/jimhe/.cache/lar-target/bloat/lar
+
+ File  .text     Size Crate
+11.2%  21.0% 885.6KiB [Unknown]
+ 6.0%  11.3% 474.8KiB std
+ 5.6%  10.4% 439.9KiB minijinja
+ 4.2%   7.8% 328.4KiB serde_saphyr
+ 3.6%   6.8% 285.1KiB rustls
+ 3.3%   6.1% 257.4KiB lar_config
+ 2.2%   4.1% 172.5KiB reqwest
+ 1.6%   3.0% 126.3KiB clap_builder
+ 1.4%   2.7% 113.5KiB jiff
+ 1.3%   2.4% 101.5KiB ring
+ 1.0%   1.9%  79.5KiB lar_api
+ 0.9%   1.8%  73.8KiB annotate_snippets
+ 0.9%   1.7%  73.4KiB tokio
+ 0.8%   1.5%  62.3KiB lar_plugin_ntfy
+ 0.7%   1.4%  59.1KiB lar
+ 0.7%   1.3%  56.8KiB libsqlite3_sys
+ 0.7%   1.2%  51.6KiB hyper_util
+ 0.5%   0.9%  39.9KiB lar_automation
+ 0.5%   0.9%  38.8KiB url
+ 0.5%   0.9%  38.4KiB hyper
+ 0.5%   0.9%  38.3KiB lar_core
+ 0.5%   0.9%  37.7KiB webpki
+ 0.5%   0.9%  37.4KiB jiff_core
+ 0.4%   0.8%  33.4KiB http
+ 0.4%   0.8%  31.6KiB serde_json
+ 0.4%   0.7%  29.1KiB axum
+ 0.4%   0.7%  28.4KiB tracing_subscriber
+ 0.4%   0.7%  28.1KiB lar_store
+ 0.3%   0.6%  27.3KiB idna
+ 0.2%   0.5%  19.1KiB schemars
+ 1.9%   3.6% 150.3KiB And 59 more crates. Use -n N to show more.
+53.4% 100.0%   4.1MiB .text section size, the file size is 7.7MiB
+
+Note: numbers above are a result of guesswork. They are not 100% correct and never will be.
