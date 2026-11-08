@@ -103,9 +103,15 @@ impl Drop for Lar {
     }
 }
 
-async fn sensor_state(client: &reqwest::Client, port: u16) -> Option<String> {
+/// The token `lar serve` wrote, once it exists.
+fn api_token(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("api-token")).unwrap()
+}
+
+async fn sensor_state(client: &reqwest::Client, port: u16, token: &str) -> Option<String> {
     let resp = client
         .get(format!("http://127.0.0.1:{port}/api/states/{SENSOR}"))
+        .bearer_auth(token)
         .send()
         .await
         .ok()?;
@@ -117,7 +123,6 @@ async fn sensor_state(client: &reqwest::Client, port: u16) -> Option<String> {
 }
 
 #[test]
-#[ignore = "until card W1"]
 fn publish_restore_and_check() {
     let begin = Instant::now();
     lar_core::http::install_crypto_provider();
@@ -146,6 +151,7 @@ fn publish_restore_and_check() {
     // First run: the tick publishes, and the message comes back over the stream.
     let lar = Lar::start(dir.path());
     lar.wait_ready();
+    let token = api_token(dir.path());
     let deadline = Instant::now() + Duration::from_secs(15);
     while mock.publishes().is_empty() {
         assert!(Instant::now() < deadline, "no publish within 15 s");
@@ -156,7 +162,7 @@ fn publish_restore_and_check() {
     assert!(message.starts_with("e2e tick "), "message: {message}");
     assert_eq!(publishes[0]["topic"], "lar-e2e");
     let first = loop {
-        if let Some(s) = rt.block_on(sensor_state(&client, port)) {
+        if let Some(s) = rt.block_on(sensor_state(&client, port, &token)) {
             break s;
         }
         assert!(Instant::now() < deadline, "sensor never appeared");
@@ -170,7 +176,8 @@ fn publish_restore_and_check() {
     write_automation(dir.path(), "04:00:00");
     let lar = Lar::start(dir.path());
     lar.wait_ready();
-    let restored = rt.block_on(sensor_state(&client, port));
+    let token = api_token(dir.path());
+    let restored = rt.block_on(sensor_state(&client, port, &token));
     assert_eq!(restored.as_deref(), Some(message.as_str()));
     lar.terminate();
 
@@ -194,4 +201,80 @@ fn publish_restore_and_check() {
     assert!(good.success());
 
     assert!(begin.elapsed() < Duration::from_secs(30), "e2e too slow");
+}
+
+fn lar_check(dir: &Path) -> (Option<i32>, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_lar"))
+        .args(["check", "--config"])
+        .arg(dir)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[test]
+fn check_names_the_file_with_a_mistyped_action() {
+    let dir = tempfile::tempdir().unwrap();
+    write_config(dir.path(), "http://127.0.0.1:1", free_port(), "04:00:00");
+    write(
+        &dir.path().join("automations/tick.yaml"),
+        "id: tick\ntriggers:\n  - trigger: time\n    at: \"04:00:00\"\nactions:\n  - action: notify.ntfx\n    data:\n      message: hi\n",
+    );
+    let (code, stdout) = lar_check(dir.path());
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(
+        stdout.contains("automations/tick.yaml: unknown action notify.ntfx"),
+        "check output: {stdout}"
+    );
+}
+
+#[test]
+fn check_reports_an_unknown_plugin_field_with_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    write_config(dir.path(), "http://127.0.0.1:1", free_port(), "04:00:00");
+    write(
+        &dir.path().join("plugins/ntfy.yaml"),
+        "server: http://127.0.0.1:1\ntopic: lar-e2e\nbogus_field: 1\n",
+    );
+    let (code, stdout) = lar_check(dir.path());
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(
+        stdout.contains("plugins/ntfy.yaml:3"),
+        "check output: {stdout}"
+    );
+}
+
+#[test]
+fn api_token_file_lives_only_while_running_and_is_required() {
+    use std::os::unix::fs::PermissionsExt;
+    lar_core::http::install_crypto_provider();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    write_config(dir.path(), "http://127.0.0.1:1", port, "04:00:00");
+    let lar = Lar::start(dir.path());
+    lar.wait_ready();
+
+    let path = dir.path().join("api-token");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    let client = reqwest::Client::new();
+    let url = format!("http://127.0.0.1:{port}/api/states");
+    let anonymous = rt.block_on(client.get(&url).send()).unwrap();
+    assert_eq!(anonymous.status(), 401);
+    let wrong = rt
+        .block_on(client.get(&url).bearer_auth("not-the-token").send())
+        .unwrap();
+    assert_eq!(wrong.status(), 401);
+
+    lar.terminate();
+    assert!(!path.exists(), "api-token should be deleted on shutdown");
 }
