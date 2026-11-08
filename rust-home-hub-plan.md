@@ -31,7 +31,7 @@ Pitch for launch: *"Home Assistant–style automations in one small binary. Runs
 | Host | M1 Mac mini, 8 GB RAM, macOS 26.1 |
 | HA | HAOS 2026.9.4 in VMware Fusion, 2 vCPU / 4 GB assigned, **~6.4 GB footprint** (`top`), 2 GB swap in use |
 | HA add-ons | Mosquitto, Ring-MQTT (Node), Matter Server, File editor, Z-Wave JS (stopped) |
-| Lar | Phase 0 and Phase 1 are built. Lar runs the dishwasher's midnight start as a launchd service on the Mac mini (live since 2026-11-08). HA still runs everything else, including the dryer. |
+| Lar | Phase 0 and Phase 1 are built. Lar runs the dishwasher's midnight start as a launchd service on the Mac mini (installed 2026-11-08; the first run, at 00:00 on 2026-11-09, is the exit run). HA still runs everything else, including the dryer. |
 | Live problem (2026-11-07) | The Z-Wave JS add-on is stopped, so the 5 alarm door sensors and 2 leak sensors have been `unavailable` since 16:03 UTC. The only USB serial device on the Mac, very likely the Z-Wave stick, is attached to macOS, not the VM. Nothing alerted anyone. |
 
 The outage shows two of Lar's design rules:
@@ -60,7 +60,7 @@ The targets below were set before any code existed. Phase 0 measured its walking
 |---|---|---|
 | Binary size, stripped | 4.37 MB | 5.56 MB |
 | Idle RSS, mock workload (p50) | 6.7 MB (6 h soak median) | 4.64 MB |
-| Idle RSS with the real Home Connect stream over TLS | n/a | TBD-WAVE5-IDLE |
+| Idle RSS with the real Home Connect stream over TLS (p50 / max, 10 min) | n/a | 8.47 / 11.26 MB |
 | Startup to READY (p50) | 2 ms | 8 ms |
 | Idle CPU | 0.001 % | 0.003 % |
 
@@ -81,7 +81,7 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 ## 4. What Lar must replace (Jim's house is user #1)
 
 ### 4.1 Midnight tasks (Phase 1)
-**Status (2026-11-08):** done for the dishwasher. Lar starts it through `home_connect`, and alerts go through `ntfy` (Pushover waits for Phase 2). The dryer part waits for LG's go-live in Phase 2; until then HA starts the dryer from its own "Midnight tasks".
+**Status (2026-11-08):** live for the dishwasher; the first run at 00:00 on 2026-11-09 is Phase 1's exit run. Lar starts it through `home_connect`, and alerts go through `ntfy` (Pushover waits for Phase 2). The dryer part waits for LG's go-live in Phase 2; until then HA starts the dryer from its own "Midnight tasks".
 
 | Step today | Device / API | Lar plugin | Approach |
 |---|---|---|---|
@@ -268,7 +268,7 @@ Each of Jim's phases is done when it **works once on its own**; after that we ke
 | Phase | Scope | Size | Exit criterion |
 |---|---|---|---|
 | **0. Spike** | Workspace, release profile, minimal state machine, scheduler, one HTTP plugin. Measure the real footprint on the M1 and a Pi. | S | Baseline numbers published; budgets in §3 confirmed or revised. **Done 2026-11-08 on the M1** ([`bench/BASELINE.md`](bench/BASELINE.md)). CI and its footprint gate run on `ten20j/lar`, and the gate was proven against a throwaway PR. Still owed: a run on a Pi. |
-| **1. Midnight tasks on Lar** (**done 2026-11-08, live with Home Connect only**) | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. **As built:** the dishwasher is live through `home_connect` with `ntfy` alerts; `lg_thinq` and `pushover` are built and tested against mocks, but their go-live moved to Phase 2. HA keeps the dryer, and its "Midnight tasks" lost only the dishwasher steps. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
+| **1. Midnight tasks on Lar** (**live 2026-11-08 with Home Connect only; exit run at 00:00 on 2026-11-09**) | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. **As built:** the dishwasher is live through `home_connect` with `ntfy` alerts; `lg_thinq` and `pushover` are built and tested against mocks, but their go-live moved to Phase 2. HA keeps the dryer, and its "Midnight tasks" lost only the dishwasher steps. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
 | **2. Dyson** | `dyson` plugin (§4.2); Wakeup moves to Lar, plus Bedtime's heater steps. Also from Phase 1: **LG ThinQ and Pushover go live** (the dryer moves from HA to Lar, with its alert), and LG's MQTT push over `rumqttc` (D5) | M | Both run once on Lar; then keep an eye on them |
 | **3. Comfort + presence + HomeKit** | `hue`, `lutron_caseta`, `nest_sdm`, `smartthings`, `presence_lan`, `lar-hap`; the rest of §4.3 moves over and HA's copies are turned off | L | Each automation runs once on Lar; devices, including the Dysons, show up in Apple Home |
 | **4. Public alpha** | Docs site, installers, the full configuration UI (setup pages for every plugin, automation editing, a visual automation editor), `ha-import`, the `homeassistant` bridge and shadow mode (for people trying Lar next to their HA), HA-format MQTT discovery, ESPHome native API, footprint dashboard, plugin template, HA add-on package | L | Launch (§9) |

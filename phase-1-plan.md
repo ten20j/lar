@@ -1860,21 +1860,28 @@ actions:
 mode: single
 ```
 
-**Rolling back** still works as step 9 says, but now it means putting the dishwasher steps back into HA's automation (not just turning it on) and running `lar service uninstall`.
+**Running it (2026-11-08):**
+- The binary is a copy of the release build at `~/.local/bin/lar`, so later `cargo build`s can't change it under the service. To upgrade, copy a new build there and run `lar service install --config "…/Lar"` again.
+- Service: launchd agent `dev.lar.hub` (`~/Library/LaunchAgents/dev.lar.hub.plist`). Logs go to `~/Library/Logs/Lar/lar.log`, and panics before logging starts go to `lar.stdio.log` next to it.
+- Checked live: `lar check` ok; the service came up with `home_connect` and `ntfy` ok; it was back within a few seconds after `kill -9`; `midnight_tasks` is next due at 00:00 on 2026-11-09; a test message published through `lar call notify.ntfy` reached ntfy.sh (id `2YhT0aEJjU6Z`).
+- Idle memory with the real Home Connect stream: 8.47 MB RSS p50, 11.26 MB max (`bench/BASELINE.md`).
+- What a bad night looks like (`crates/lar/tests/live_config_e2e.rs`): until 2026-11-15 a failed start sends two pushes, the high-priority "Dishwasher Error" alert and then the monitor's low-priority ✓ report. The run itself counts as a success, because the automation caught the failure and alerted (`continue_on_error`). After 2026-11-15 only the alert arrives.
+
+**Rolling back** still works as the end of §11 says, but now it means putting the dishwasher steps back into HA's automation (not just turning it on) and running `lar service uninstall`.
 
 ---
 
 ## 12. Exit checklist
 
-- [ ] Every wave merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS.
+- [x] Every wave merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS (2026-11-08, with `dev/live-config`'s end-to-end test added).
 - [x] G's eleven scenarios and E's end-to-end test pass.
-- [ ] Lar runs as a launchd service and restarts after a crash.
+- [x] Lar runs as a launchd service and restarts after a crash (2026-11-08: after `kill -9` it was back within a few seconds).
 - [x] Home Connect is set up through the UI (done 2026-11-08, §11.1).
 - [ ] An ntfy test message reached Jim's phone.
 - [ ] **The dishwasher part of the midnight tasks ran once on Lar, end to end, with HA's dishwasher steps removed.** The trace is in the UI, and the ✓ push arrived.
 - [ ] A week of nightly pushes, each run checked; failures (if any) explained.
-- [ ] Footprint with the real Home Connect stream is recorded in `BASELINE.md` and is inside main plan §3's budgets; `budgets.toml` baseline updated.
-- [ ] The main plan is updated (§11 step 9).
+- [x] Footprint with the real Home Connect stream is recorded in `BASELINE.md` and is inside main plan §3's budgets (8.47 MB RSS p50, 11.26 MB max, against ≤ 20 MB). `budgets.toml` keeps E's CI-workload baseline, since the live number can't be rerun in CI.
+- [x] The main plan is updated (§11 step 9).
 - LG ThinQ and Pushover go live: **moved to Phase 2** (§11.1), not ticked.
 - **Still owed from Phase 0:** a Linux or Pi run, a power-cut durability test, and the CI gate proven on GitHub.
 

@@ -128,3 +128,24 @@
 axum (67.8) is also new. lar_config grew 63 % (the automation, script and condition parser).
 
 **Linux:** the `footprint` CI job now starts `mock-cloud` too and measures the same workload; its first run will fill in the Phase 1 x86_64 numbers, and `budgets.toml`'s Linux baselines still hold Phase 0's until then.
+
+## Phase 1, wave 5: the live config with the real Home Connect stream
+
+*Measured 2026-11-08 09:32–09:42 PST on the same Mac mini, nothing else building, HAOS VM running. `cargo xtask idle --duration 10m --config "~/Library/Application Support/Lar"`, `release` profile, same 5.56 MB binary as above. Raw results: [`results/phase1/20261108T174244Z-…-idle.json`](results/phase1/20261108T174244Z-jimMini-aarch64-apple-darwin-release-idle.json), with its samples CSV (the stderr log stays local; `*.log` is gitignored).*
+
+**Workload:** Jim's production config as it went live (Home Connect only, phase-1-plan.md §11.1; a copy is in `dev/live-config/`): `home_connect` signed in to the real cloud with its event stream open over TLS, `ntfy` publish-only (`subscribe: false`, so no second stream), the midnight automation and `run_dishwasher` script, the monitor, the REST API and web UI, and the SQLite store. The log shows the plugin up and the dishwasher found within 2 s of READY, and no reconnects during the run.
+
+| Metric | Live config | Phase 1 mock workload (no TLS) | Phase 0 (ntfy stream over TLS) | §3 target | Verdict |
+|---|---|---|---|---|---|
+| Idle RSS p50 / max / last (10 min) | **8.47 / 11.26 / 8.01 MB** | 4.64 / 6.32 / 5.01 MB | 10.0 / 10.3 MB | ≤ 20 MB | Under, with 8.7 MB to spare at the peak |
+| Physical footprint | 4.34 MB | 3.41 MB | 3.7 MB | n/a | |
+| Idle CPU | **0.003 %** of one core | 0.003 % | 0.000 % | < 0.5 % | Under |
+| Threads | 3 | 2 | 3 | n/a | |
+| Wakeups (macOS sampler) | 0.0 per min | 0.0 per min | unreliable | n/a | |
+| Graceful shutdown | 22 ms | 11 ms | 18 ms | n/a | |
+
+**Reading it:** the 21 samples hold around 10–11 MB for the first 4 minutes (the TLS handshake and the first state fetch), then drop and settle between 7.2 and 8.8 MB, with no upward trend. That's the same shape as Phase 0's ntfy-over-TLS run, about 1.5 MB lower at the median, so one TLS stream plus Phase 1's extra code costs less than Phase 0's measurement did. The mock workload's 4.6 MB stays the floor without TLS.
+
+**`budgets.toml` is unchanged.** Its baseline is the CI workload (`dev/ci-config` against the mocks), which a ratchet can rerun. This live number can't be rerun in CI, so it's recorded here only.
+
+**As a service:** `lar service install` (launchd agent `dev.lar.hub`, binary copied to `~/.local/bin/lar`) came up healthy. After `kill -9`, launchd restarted it within a few seconds, and Home Connect was back and had found the dishwasher about 1 s later.
