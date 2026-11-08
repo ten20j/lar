@@ -981,7 +981,7 @@ Each X agent owns only its findings file, plus new files it creates (for example
 ## 11. Wave 5: quiet measurement, soak, report (main session with Jim)
 
 1. **Re-measure** the chosen build on a quiet machine (nothing else building): size, startup and a 10-minute idle, on the Mac and the Pi.
-2. **24-hour soak** on both, with the real `dev/config` (ntfy.sh, with the topic on Jim's phone). Sample every 5 minutes from outside the process (`cargo xtask idle --config dev/config --duration 24h --interval 5m`, adding `--host pi` for the Pi, run in the background). Partway through, on the Pi only, take its network down for 3 minutes in a way that survives the ssh session dropping:
+2. **Soak (6 h, shortened from 24 h by Jim on 2026-11-07)** on both, with the real `dev/config` (ntfy.sh, with the topic on Jim's phone). Sample every 5 minutes from outside the process (`cargo xtask idle --config dev/config --duration 24h --interval 5m`, adding `--host pi` for the Pi, run in the background). Partway through, on the Pi only, take its network down for 3 minutes in a way that survives the ssh session dropping:
    ```bash
    sudo setsid sh -c 'ip link set wlan0 down; sleep 180; ip link set wlan0 up' >/dev/null 2>&1 &
    ```

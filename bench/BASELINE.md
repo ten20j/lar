@@ -17,7 +17,7 @@
 | Threads | 3 | n/a | |
 | Startup to READY (p50 / p95, 20 runs) | **2 ms / 5 ms** (6 ms wall) | < 1 s | Far under |
 | Graceful shutdown | 18 ms | n/a | |
-| 24 h soak | *running since 20:43 PST; see below* | RSS flat over 24 h | Pending |
+| 6 h soak | *running since 20:52 PST; see below* | RSS flat over the run | Pending |
 
 ## Linux (cross-built, size only)
 
@@ -50,6 +50,6 @@ No Linux host or Raspberry Pi was available, so these binaries were built and ch
 - **Wakeups read 0 on macOS**, which may mean the sampler doesn't capture them rather than a true zero.
 - **Still owed:** any run on Linux, the Pi Zero 2 W claim, power-loss durability (the crash test kills the process, not the power), and CI (no GitHub repo yet).
 
-## 24 h soak
+## 6 h soak
 
-*Pending. Started 2026-11-07 20:43 PST, so it crosses one midnight PST. Pass criteria (Phase 0 plan §11): RSS at 24 h within 10 % of RSS at 1 h with no upward trend, the midnight tick fired once at 00:00:00 ± 1 s, and no unexpected plugin restarts.*
+*Pending. Started 2026-11-07 20:52 PST and runs 6 h (Jim shortened it from 24 h), so it crosses one midnight PST. Pass criteria (Phase 0 plan §11, scaled to 6 h): RSS at 6 h within 10 % of RSS at 1 h with no upward trend, the midnight tick fired once at 00:00:00 ± 1 s, and no unexpected plugin restarts.*
