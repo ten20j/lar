@@ -14,9 +14,6 @@ use super::NextSlot;
 
 /// The longest the timer loop sleeps before re-reading the wall clock.
 pub const MAX_SLEEP: Duration = Duration::from_secs(5 * 60);
-/// The default for `lar.catch_up`: how long after its deadline a run may still start. The runner
-/// (card R) applies it; the triggers only report `scheduled` and `fired_at`.
-pub const CATCH_UP: Duration = Duration::from_secs(30 * 60);
 
 fn to_std(d: jiff::SignedDuration) -> Duration {
     Duration::try_from(d).unwrap_or(Duration::ZERO)
