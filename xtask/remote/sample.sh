@@ -53,8 +53,10 @@ now_ns() {
     printf '%s' "$t"
 }
 
-# Kills every process called `lar` (this is a benchmark machine), except this shell.
+# Kills leftover `lar` processes that this harness started: the ones whose working directory
+# is this bench directory. A Lar running for real on the same host is left alone.
 kill_leftovers() {
+    here=$(pwd -P)
     for comm in /proc/[0-9]*/comm; do
         [ -r "$comm" ] || continue
         read -r name < "$comm" || continue
@@ -62,6 +64,7 @@ kill_leftovers() {
         p=${comm#/proc/}
         p=${p%/comm}
         [ "$p" = "$$" ] && continue
+        [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$here" ] || continue
         kill -KILL "$p" 2>/dev/null
     done
 }
