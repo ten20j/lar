@@ -1822,6 +1822,8 @@ Each step is small; stop and fix anything that surprises.
 
 **Decision (Jim, 2026-11-08):** Phase 1 goes live with Home Connect only. `lg_thinq` and `pushover` stay in the code and stay tested against mocks, but their go-live moves to Phase 2, next to LG's MQTT push (D5). The dishwasher is what Jim cares about most; LG and Pushover are lower priority.
 
+**Later decision (Jim, 2026-11-08):** Phase 1 is accepted as built (Home Connect + ntfy). The main plan now puts Dyson next (Phase 2) and TP-Link Deco presence after it (Phase 3); the LG and Pushover go-live, with D5, moves to Phase 4. Mentions of "Phase 2" for LG and Pushover below are historical.
+
 **Built and merged:** waves 0–4, every chunk except the optional sun trigger S3 (D10), which slips to Phase 3. G's golden test and E's end-to-end test pass against mocks.
 
 **Live and verified on 2026-11-08 (wave 5, Home Connect part):**
