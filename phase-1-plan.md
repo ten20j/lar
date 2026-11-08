@@ -1,6 +1,6 @@
 # Lar Phase 1: implementation plan (midnight tasks on Lar)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 5, "the main plan") and [phase-0-plan.md](phase-0-plan.md) ("the Phase 0 plan"), whose code this builds on. Covers Phase 1 only (main plan §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Nothing in this plan has been built yet.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 6, "the main plan") and [phase-0-plan.md](phase-0-plan.md) ("the Phase 0 plan"), whose code this builds on. Covers Phase 1 only (main plan §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status (2026-11-08): waves 0–4 are built and merged (the optional sun trigger S3 was skipped); wave 5 went live with Home Connect only (§11.1).*
 
 ---
 
@@ -1816,25 +1816,73 @@ Each step is small; stop and fix anything that surprises.
    - §5.6: D9 and D10; `ring` and `futures-util` as direct dependencies; `sunrise` dropped.
    - §6: Phase 1 done; Phase 2 adds LG's MQTT push (D5).
 
-**Rolling back** at any point: turn HA's automation back on and run `lar service uninstall`.
+**Rolling back** at any point: turn HA's automation back on and run `lar service uninstall`. (After the descope in §11.1, rolling back also means putting the dishwasher steps back into HA's automation.)
+
+### 11.1 Descope: Home Connect only (2026-11-08)
+
+**Decision (Jim, 2026-11-08):** Phase 1 goes live with Home Connect only. `lg_thinq` and `pushover` stay in the code and stay tested against mocks, but their go-live moves to Phase 2, next to LG's MQTT push (D5). The dishwasher is what Jim cares about most; LG and Pushover are lower priority.
+
+**Built and merged:** waves 0–4, every chunk except the optional sun trigger S3 (D10), which slips to Phase 3. G's golden test and E's end-to-end test pass against mocks.
+
+**Live and verified on 2026-11-08 (wave 5, Home Connect part):**
+- A Home Connect developer app with Device Flow.
+- Sign-in through Lar's UI.
+- The read-only smoke test: discovery, refresh, and all 8 entity states match HA.
+- The live event stream: door changes show up in about 1 s.
+- The power-on command: `switch.turn_on` on `switch.dishwasher_power`.
+- Gotcha found live: a pasted client secret of 63 characters gave `invalid_client`. Home Connect secrets are 64 hex characters. Commit d825099 makes the sign-in poll stop on `invalid_client` and say why.
+
+**Moves to Phase 2:** the LG go-live (its UI setup and the dryer alert), the Pushover go-live, and the Pushover parts of §11 steps 1, 2, 4.2, 4.3 and 5.
+
+**Alert channel: ntfy instead of Pushover.** The `ntfy` plugin from Phase 0 publishes to ntfy.sh over HTTPS. It runs with `subscribe: false` (publish only, no stream kept open). The topic is a random 28-character name kept in `secrets.yaml` as `ntfy_topic`, because anyone who knows an ntfy.sh topic name can read and post to it. Jim subscribes to the topic in the ntfy iPhone app.
+
+**Production files** in `~/Library/Application Support/Lar/`. A copy without secrets lives in the repo at `dev/live-config/`.
+- `lar.yaml` has this monitor block, which replaces step 2's Pushover block. ntfy priority 4 is high (failures); 2 is low (the first week's after-run reports).
+  ```yaml
+  monitor:
+    notify: notify.ntfy
+    data: {priority: 4, tags: [warning]}
+    report_data: {priority: 2, tags: [white_check_mark]}
+    report_every_run_until: 2026-11-15
+  ```
+- `automations/midnight_tasks.yaml` is §5.11's file minus the last step (`script.start_dryer`). The dishwasher alert goes through `notify.ntfy` (`priority: 4`, `tags: [warning]`) instead of `notify.pushover` (`priority: 1`).
+- `scripts/run_dishwasher.yaml` is §5.11's file unchanged. There is no `start_dryer.yaml` in production.
+- Plugins: `home_connect.yaml` and `ntfy.yaml`. There is no `lg_thinq.yaml` and no `pushover.yaml`.
+
+**HA keeps the dryer.** Jim removes the dishwasher steps from HA's "Midnight tasks" and keeps `script.start_dryer` there. Otherwise HA and Lar would both start the dishwasher at midnight. HA's version used to start the dryer after waiting (up to 2 min) for the dishwasher to reach `run`. Without the dishwasher steps that becomes a fixed delay, which keeps the old spacing:
+
+```yaml
+# HA's "Midnight tasks" after the split: the dryer only
+triggers: [{trigger: time, at: "00:00:00"}]
+actions:
+  - delay: "00:02:00"    # was: wait for the dishwasher to reach run, up to 2 min
+  - action: script.start_dryer
+mode: single
+```
+
+**Rolling back** still works as step 9 says, but now it means putting the dishwasher steps back into HA's automation (not just turning it on) and running `lar service uninstall`.
 
 ---
 
 ## 12. Exit checklist
 
 - [ ] Every wave merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS.
-- [ ] G's eleven scenarios and E's end-to-end test pass.
+- [x] G's eleven scenarios and E's end-to-end test pass.
 - [ ] Lar runs as a launchd service and restarts after a crash.
-- [ ] The three plugins are set up through the UI; Pushover's test message reached Jim's phone.
-- [ ] **The midnight tasks ran once on Lar, end to end, with HA's automation turned off.** The trace is in the UI, and the ✓ push arrived.
+- [x] Home Connect is set up through the UI (done 2026-11-08, §11.1).
+- [ ] An ntfy test message reached Jim's phone.
+- [ ] **The dishwasher part of the midnight tasks ran once on Lar, end to end, with HA's dishwasher steps removed.** The trace is in the UI, and the ✓ push arrived.
 - [ ] A week of nightly pushes, each run checked; failures (if any) explained.
-- [ ] Footprint with Jim's real plugins is recorded in `BASELINE.md` and is inside main plan §3's budgets; `budgets.toml` baseline updated.
+- [ ] Footprint with the real Home Connect stream is recorded in `BASELINE.md` and is inside main plan §3's budgets; `budgets.toml` baseline updated.
 - [ ] The main plan is updated (§11 step 9).
+- LG ThinQ and Pushover go live: **moved to Phase 2** (§11.1), not ticked.
 - **Still owed from Phase 0:** a Linux or Pi run, a power-cut durability test, and the CI gate proven on GitHub.
 
 ---
 
 ## 13. What Jim needs to provide
+
+**After the descope (§11.1), Phase 1 needed only the Home Connect items, the ntfy app and the HA go-ahead. The LG token and the Pushover items wait for Phase 2.**
 
 **Before wave 5 (none of it is needed for waves 0–4, which run against mocks):**
 - **Home Connect developer account and app** at [developer.home-connect.com](https://developer.home-connect.com):
@@ -1848,7 +1896,8 @@ Each step is small; stop and fix anything that surprises.
   - In the iPhone app, turn on Critical Alerts (the emergency-priority setting; high priority too if you like).
   - After the 30-day trial, the iOS app is a one-time purchase.
   - **Who should get alerts:** just you, or Stacy as well? Pushover delivery groups cover more than one person.
-- **The go-ahead to turn off HA's "Midnight tasks"** on cutover day (§11 step 7).
+- **ntfy:** install the ntfy iPhone app and subscribe to the topic in `secrets.yaml` (`ntfy_topic`), with server ntfy.sh. Optionally allow its notifications as Time Sensitive.
+- **The go-ahead to take the dishwasher steps out of HA's "Midnight tasks"** on cutover day (§11 step 7, §11.1).
 
 **Optional:** whether Lar's UI should eventually be reachable from your phone on the home network (§11 step 8).
 
@@ -1864,7 +1913,8 @@ Each step is small; stop and fix anything that surprises.
 | Home Connect rate limits, especially "10 errors in a row, then blocked for 10 min" | The retry loop sends at most 6 commands; reconnects back off; refreshes happen only at startup, on reconnect and when the automation asks |
 | The dishwasher's stream goes silent again | D4: the watchdog, the refresh before acting, and `unavailable` on failure, so the wait times out and alerts instead of being fooled |
 | LG's polling misses the dryer start | Burst polling every 5 s for 2 min after the command; the alert after 2 min covers the rest |
-| Pushover is down when an alert matters | `monitor.notify` takes a fallback list (`notify.ntfy`); the run trace keeps every failure |
+| ntfy.sh is down when an alert matters (it is the only channel until Phase 2) | The run trace keeps every failure; Pushover comes back as a second channel in Phase 2 (`monitor.notify` takes a list) |
+| Someone learns the ntfy topic name | Anyone could read or post alerts. The topic is 28 random characters, kept in `secrets.yaml` and never committed. ntfy access tokens or self-hosting if that ever matters |
 | A launchd agent only runs while Jim is logged in | It's the same as today: VMware's HA VM needs the login too. A system daemon can come later if the Mac ever runs logged out |
 | Agents run the Mac out of memory | At most 3–4 at once, a shared target directory, `CARGO_BUILD_JOBS=4`, release builds only in E and wave 5 |
 | UI password sent over plain HTTP on the LAN | Loopback by default; LAN access is Jim's choice after setting a password (§11 step 8); TLS for the UI is listed for Phase 4 |

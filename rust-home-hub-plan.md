@@ -1,7 +1,7 @@
 # Lar: a tiny Home Assistant–style hub in Rust (plan)
 
 *Working name. "Lar" comes from the Lares, the Roman guardian spirits of the household. The final name is still to be decided (§12).*
-*Drafted 2026-11-07 from Jim's live Home Assistant 2026.9.4 config. Revision 2: **no sidecars**. Z-Wave and HomePod audio become future native Rust projects (§7). Revision 3: **midnight tasks first, then Dyson**, both ahead of comfort, Z-Wave and HomePod announcements. Revision 4: **lighter rollout**. There's no shadow phase: Lar runs the midnight tasks on its own once, then we keep an eye on the following nights. Revision 5: a **configuration web UI** (§5.4), small in Phase 1 and complete at the public alpha. This is a plan; nothing has been built yet.*
+*Drafted 2026-11-07 from Jim's live Home Assistant 2026.9.4 config. Revision 2: **no sidecars**. Z-Wave and HomePod audio become future native Rust projects (§7). Revision 3: **midnight tasks first, then Dyson**, both ahead of comfort, Z-Wave and HomePod announcements. Revision 4: **lighter rollout**. There's no shadow phase: Lar runs the midnight tasks on its own once, then we keep an eye on the following nights. Revision 5: a **configuration web UI** (§5.4), small in Phase 1 and complete at the public alpha. Revision 6: **Phase 1 built**, live with Home Connect only (2026-11-08); decisions from the Phase 1 plan written back. Phases 2 onward are still plans.*
 
 ---
 
@@ -31,6 +31,7 @@ Pitch for launch: *"Home Assistant–style automations in one small binary. Runs
 | Host | M1 Mac mini, 8 GB RAM, macOS 26.1 |
 | HA | HAOS 2026.9.4 in VMware Fusion, 2 vCPU / 4 GB assigned, **~6.4 GB footprint** (`top`), 2 GB swap in use |
 | HA add-ons | Mosquitto, Ring-MQTT (Node), Matter Server, File editor, Z-Wave JS (stopped) |
+| Lar | Phase 0 and Phase 1 are built. Lar runs the dishwasher's midnight start as a launchd service on the Mac mini (live since 2026-11-08). HA still runs everything else, including the dryer. |
 | Live problem (2026-11-07) | The Z-Wave JS add-on is stopped, so the 5 alarm door sensors and 2 leak sensors have been `unavailable` since 16:03 UTC. The only USB serial device on the Mac, very likely the Z-Wave stick, is attached to macOS, not the VM. Nothing alerted anyone. |
 
 The outage shows two of Lar's design rules:
@@ -48,10 +49,22 @@ The targets below were set before any code existed. Phase 0 measured its walking
 | Binary size, Jim's plugin set, stripped | ≤ 15 MB | 4.37 MB (Linux aarch64 musl, size only: under 6 MB) | `cargo bloat` is tracked per plugin |
 | Idle memory (RSS), everything Jim runs | ≤ 20 MB | 6.7 MB median over a 6 h soak (peak 10.1 MB, early on) | measured over a 6 h soak that crosses midnight; longer runs are watched in Phase 1's first week. **No helper processes to add on top** |
 | Idle CPU | < 0.5 % of one core | 0.001 % | no polling loops where a device can push events |
-| Startup until automations are live | < 1 s | 2 ms p50, 5 ms p95 | |
+| Startup until automations are live | < 1 s | 2 ms p50, 5 ms p95 | Phase 1: 8 ms p50 to READY (mock workload) |
 | Minimum hardware | Raspberry Pi Zero 2 W (512 MB) | **untested**: no Pi was available, and no Linux build has been run yet | release-tested on it before the claim is made |
 | Z-Wave driver (Project Z) | ≤ 3 MB extra memory | n/a | replaces the Z-Wave JS add-on, estimated 100+ MB on Node |
 | AirPlay sender (Project A) | ≤ 3 MB extra memory while idle | n/a | replaces pyatv in HA; buffers are freed after each announcement |
+
+**Phase 1 numbers** (details in [`bench/BASELINE.md`](bench/BASELINE.md)). The core, automation engine, web UI and the Home Connect, LG ThinQ, Pushover and ntfy plugins are in; the mock-workload figures have no TLS:
+
+| Metric | Phase 0 | Phase 1 |
+|---|---|---|
+| Binary size, stripped | 4.37 MB | 5.56 MB |
+| Idle RSS, mock workload (p50) | 6.7 MB (6 h soak median) | 4.64 MB |
+| Idle RSS with the real Home Connect stream over TLS | n/a | TBD-WAVE5-IDLE |
+| Startup to READY (p50) | 2 ms | 8 ms |
+| Idle CPU | 0.001 % | 0.003 % |
+
+The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the ntfy stream over TLS, Phase 1's is a short mock run.
 
 **How we hit the targets:**
 - A single-threaded `tokio` runtime by default.
@@ -68,6 +81,8 @@ The targets below were set before any code existed. Phase 0 measured its walking
 ## 4. What Lar must replace (Jim's house is user #1)
 
 ### 4.1 Midnight tasks (Phase 1)
+**Status (2026-11-08):** done for the dishwasher. Lar starts it through `home_connect`, and alerts go through `ntfy` (Pushover waits for Phase 2). The dryer part waits for LG's go-live in Phase 2; until then HA starts the dryer from its own "Midnight tasks".
+
 | Step today | Device / API | Lar plugin | Approach |
 |---|---|---|---|
 | 00:00 daily; the "adult is home" condition is currently disabled | none | core scheduler | DST-safe timing with `jiff` |
@@ -142,7 +157,7 @@ The targets below were set before any code existed. Phase 0 measured its walking
 - **Actions (HA calls these services):** `domain.action` calls dispatched to plugins, the same shape as HA, so YAML ports over cleanly.
 - **Supervisor:** each plugin runs in its own task, with health status, restart with exponential backoff, and panic isolation.
 - **Store:** SQLite through `rusqlite` (bundled, WAL, `synchronous=FULL`), written from one dedicated thread. Phase 0 (X2) kept it over `redb`: redb saved only 0.5 MB of binary and 0.05 MB of memory, below the 1 MB bar for switching, and both survived 100 crash kills. It holds the state needed to restore after a restart, the alarm state and a short history. Long-term history is an optional plugin.
-- **Platform layer:** installs as a launchd, systemd or Windows service (`service-manager`); handles directories, serial ports and mDNS.
+- **Platform layer:** installs as a launchd or systemd service from hand-written files (D9; Windows waits for Phase 4); handles directories and the log file, and later serial ports and mDNS.
 
 ### 5.2 Automation engine: a subset of HA's YAML
 Supported from day one, because Jim's automations use all of it:
@@ -152,7 +167,9 @@ Supported from day one, because Jim's automations use all of it:
 - **Scripts** with `fields`. **Automation modes:** `single`/`restart`/`queued`/`parallel`.
 - **Templates:** `minijinja` (a Rust version of Jinja2) with HA-style helpers: `states()`, `is_state()`, `state_attr()`, `now()`, `trigger.*`, plus filters such as `map`, `join` and `default`.
 - **Device-based steps** (`device_id`/`entity_id` UUIDs) are translated into plain entity actions by the importer (§9), not supported at runtime.
-- **Per-automation `run: shadow | live`** (§8). This is a separate key because HA already uses `mode` for `single`/`queued`.
+- **Per-automation `run: shadow | live`** (§8). This is a separate key because HA already uses `mode` for `single`/`queued`. Shadow mode is still Phase 4.
+- **Scoping (Phase 1, D12):** variables set inside a nested sequence (`if` branches, repeat bodies, parallel branches, `wait`) are not visible after it.
+- **`now()` (Phase 1, D13)** renders as RFC 3339 (`2026-11-08T00:00:00-08:00`), not Python's format. Use `now().hour` and similar for parts.
 
 ### 5.3 Plugin tiers
 1. **Built-in (all first-party plugins).** Rust crates compiled in behind cargo features. This is the fastest and smallest option. `lar build --with home_connect,hue` wraps cargo to produce a custom binary, like Caddy's `xcaddy`.
@@ -181,16 +198,20 @@ pub trait Integration: Send + Sync + 'static {
 // Still to come as plugins need them: events(), store(), schedule(), mqtt(), serial().
 ```
 
+Phase 1 additions (the real definition is in `crates/lar-plugin-api`, which supersedes this sketch):
+- **D1:** actions aimed at entities (`switch.turn_on`, `select.select_option`, `button.press`) are routed by who owns the target entity. Untargeted actions such as `notify.ntfy` keep one owner.
+- **D2:** `Ctx::add_entities` lets a plugin add entities while running. `Ctx::kv_get` / `kv_put` give each plugin a small key-value store, saved in SQLite's `kv` table.
+
 The plugin API crate follows semver, with a stability promise from 1.0. Entity types to start with: `switch`, `binary_sensor`, `sensor`, `select`, `button`, `light`, `fan`, `climate`, `cover`, `lock`, `alarm_control_panel`, `media_player`, `notify`.
 
 ### 5.4 API, UI, HomeKit
-- **API:** REST and WebSocket through `axum`, deliberately shaped like HA's (`/api/states`, `call_service`, `subscribe_events`) so existing tooling adapts easily.
-- **Web UI (view and configure):** server-rendered pages (minijinja + htmx) embedded in the binary, with no JavaScript framework and no build step. Pages are only rendered when opened, so the UI costs nothing while idle. The target binary cost is a few hundred KB, to be measured.
+- **API:** REST and WebSocket through `axum`, deliberately shaped like HA's (`/api/states`, `call_service`, `subscribe_events`) so existing tooling adapts easily. Phase 1 ships REST only; the WebSocket API moves to Phase 4 (D14).
+- **Web UI (view and configure):** server-rendered pages embedded in the binary, with no JavaScript framework and no build step. Phase 1 (D6) uses plain HTML forms with no JavaScript at all, and the templates are compiled in with `include_str!`; htmx and `rust-embed` are dropped for now. Pages are only rendered when opened, so the UI costs nothing while idle. The target binary cost is a few hundred KB, to be measured.
   - **View:** entities, automations (last run, step-by-step trace), plugin health, logs.
   - **Configure plugins:** forms generated from each plugin's `config_schema`, so there's no hand-written page per plugin, plus "Connect" buttons for sign-in flows such as Home Connect's.
   - **Credentials:** entered once, saved to the secrets file, never shown again.
   - **Automations:** turn on or off, "Run now", and edit with validation before saving. A visual automation editor comes at the public alpha.
-  - **Access:** login required; reachable only on the home network by default.
+  - **Access:** login required; reachable only on the home network by default. Phase 1 (D7): a password hashed with PBKDF2 from `ring`, kept in a session cookie. The CLI uses a random token that Lar writes to `<config dir>/api-token` (mode 0600).
 - **Configuration files:** YAML stays the single source of truth, with one file per plugin and per automation (for example `config/plugins/home_connect.yaml` and `config/automations/midnight_tasks.yaml`).
   - Files the UI creates belong to the UI, and it rewrites them freely.
   - Files written by hand are only ever edited as raw text in the UI, so comments and formatting survive. Rewriting them through serde would drop comments.
@@ -200,11 +221,11 @@ The plugin API crate follows semver, with a stability promise from 1.0. Entity t
 ### 5.5 Repository layout
 ```
 lar/
-  crates/  lar-core  lar-config  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-platform  lar (bin)
+  crates/  lar-core  lar-config  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-platform (service files, log file)  lar (bin)
            lar-zwave  (Project Z, standalone-usable)   lar-airplay  (Project A, standalone-usable)
   plugins/ home_connect  lg_thinq  pushover  ntfy  alarm  zwave  hue  lutron_caseta  dyson
            nest_sdm  smartthings  presence_lan  mqtt  homeassistant  announcer
-  tools/   ha-import  zwave-cli  airplay-cli  mock-ntfy (test server)
+  tools/   ha-import  zwave-cli  airplay-cli  mock-ntfy (test server)  mock-cloud (fake Home Connect, LG and Pushover servers for tests and CI)
   xtask/   size · idle · startup · cross · budgets (the CI footprint gate)
   bench/   BASELINE.md · results/
   docs/    (mdBook)
@@ -224,9 +245,11 @@ lar/
 | HTTP server | `axum` | active |
 | storage | `rusqlite` (bundled, trimmed) | active. Phase 0 kept it over `redb` (X2). |
 | config schemas | `schemars` | active |
-| embedded UI assets | `rust-embed` | active |
-| service install | `service-manager` | active |
-| sun position | `sunrise` | active |
+| embedded UI assets | `rust-embed` | active. Dropped for Phase 1 (D6): templates are compiled in with `include_str!`. |
+| service install | hand-written launchd and systemd files | Phase 1 (D9) dropped the `service-manager` crate. Windows waits for Phase 4. |
+| sun position | NOAA equations, written in the sun-trigger chunk | Phase 1 (D10) dropped the `sunrise` crate, which pulls in `chrono`. The chunk slipped to Phase 3. |
+| password hashing, HMAC | `ring` | direct dependency since Phase 1 (PBKDF2 for the UI login, D7) |
+| async stream helpers | `futures-util` | direct dependency since Phase 1 |
 | serial ports (Project Z) | `tokio-serial` / `serialport` | active |
 | Z-Wave S0/S2 crypto (Project Z) | `aes`, `ccm`, `cmac`, `ctr`, `x25519-dalek` | active |
 | HAP and AirPlay crypto | `srp`, `chacha20poly1305`, `ed25519-dalek`, `x25519-dalek`, `hkdf` | active |
@@ -245,8 +268,8 @@ Each of Jim's phases is done when it **works once on its own**; after that we ke
 | Phase | Scope | Size | Exit criterion |
 |---|---|---|---|
 | **0. Spike** | Workspace, release profile, minimal state machine, scheduler, one HTTP plugin. Measure the real footprint on the M1 and a Pi. | S | Baseline numbers published; budgets in §3 confirmed or revised. **Done 2026-11-08 on the M1** ([`bench/BASELINE.md`](bench/BASELINE.md)). CI and its footprint gate run on `ten20j/lar`, and the gate was proven against a throwaway PR. Still owed: a run on a Pi. |
-| **1. Midnight tasks on Lar** | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
-| **2. Dyson** | `dyson` plugin (§4.2); Wakeup moves to Lar, plus Bedtime's heater steps | M | Both run once on Lar; then keep an eye on them |
+| **1. Midnight tasks on Lar** (**done 2026-11-08, live with Home Connect only**) | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. **As built:** the dishwasher is live through `home_connect` with `ntfy` alerts; `lg_thinq` and `pushover` are built and tested against mocks, but their go-live moved to Phase 2. HA keeps the dryer, and its "Midnight tasks" lost only the dishwasher steps. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
+| **2. Dyson** | `dyson` plugin (§4.2); Wakeup moves to Lar, plus Bedtime's heater steps. Also from Phase 1: **LG ThinQ and Pushover go live** (the dryer moves from HA to Lar, with its alert), and LG's MQTT push over `rumqttc` (D5) | M | Both run once on Lar; then keep an eye on them |
 | **3. Comfort + presence + HomeKit** | `hue`, `lutron_caseta`, `nest_sdm`, `smartthings`, `presence_lan`, `lar-hap`; the rest of §4.3 moves over and HA's copies are turned off | L | Each automation runs once on Lar; devices, including the Dysons, show up in Apple Home |
 | **4. Public alpha** | Docs site, installers, the full configuration UI (setup pages for every plugin, automation editing, a visual automation editor), `ha-import`, the `homeassistant` bridge and shadow mode (for people trying Lar next to their HA), HA-format MQTT discovery, ESPHome native API, footprint dashboard, plugin template, HA add-on package | L | Launch (§9) |
 | **5. Project Z: native Z-Wave** | §7.1, milestones Z0–Z3 | XL | Jim's 7 Ring sensors report through `lar-zwave` with no Z-Wave JS running |
@@ -385,9 +408,10 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
 ---
 
 ## 11. What Jim needs to provide (I can't create accounts or enter credentials)
-- A Home Connect developer account and app (free), for the `home_connect` client ID and secret (Phase 1).
-- An LG ThinQ personal access token (LG ThinQ Developer site) (Phase 1).
-- A Pushover account and app token, with Critical Alerts turned on in the iOS app (Phase 1).
+- A Home Connect developer account and app (free), for the `home_connect` client ID and secret (Phase 1, done).
+- The ntfy iPhone app, subscribed to the random topic name kept in `secrets.yaml` (Phase 1).
+- An LG ThinQ personal access token (LG ThinQ Developer site) (now Phase 2).
+- A Pushover account and app token, with Critical Alerts turned on in the iOS app (now Phase 2).
 - Nothing new for Dyson (Phase 2): the local credentials come from HA's existing config.
 - Z-Wave network keys and the node cache exported from the Z-Wave JS add-on (Project Z).
 - Optional but recommended for Project Z: a spare 800-series Z-Wave USB stick and one or two test sensors.
