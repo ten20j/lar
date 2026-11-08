@@ -1,0 +1,31 @@
+[package]
+name = "lar-api"
+description = "Lar's REST API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Optional web UI (card U); off by default.
+ui = ["dep:rust-embed", "dep:minijinja"]
+
+[dependencies]
+axum.workspace = true
+jiff.workspace = true
+lar-core.workspace = true
+lar-plugin-api.workspace = true
+minijinja = { workspace = true, optional = true }
+rust-embed = { workspace = true, optional = true }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tower.workspace = true
+
+[lints]
+workspace = true

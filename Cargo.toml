@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "plugins/ntfy", "tools/mock-ntfy", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+# Internal crates
+lar-plugin-api = { path = "crates/lar-plugin-api" }
+lar-core = { path = "crates/lar-core" }
+lar-config = { path = "crates/lar-config" }
+lar-automation = { path = "crates/lar-automation" }
+lar-store = { path = "crates/lar-store", default-features = false }
+lar-api = { path = "crates/lar-api" }
+lar-plugin-ntfy = { path = "plugins/ntfy" }
+mock-ntfy = { path = "tools/mock-ntfy" }
+
+# External crates (versions and features from Phase 0 plan section 5.1)
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "time", "net", "signal", "sync", "io-util"] }
+tokio-util = { version = "0.7.20" }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = { version = "1.0.11" }
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+serde_json = "1.0.154"
+serde-saphyr = "2.1.1"
+jiff = { version = "0.2.40", features = ["serde"] }
+minijinja = "3.1.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+redb = "4.5.0"
+schemars = { version = "1.2.3", default-features = false, features = ["derive"] }
+async-trait = "0.1.92"
+thiserror = "2.0.21"
+anyhow = "1.0.104"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "ansi"] }
+clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+rust-embed = "8.13.0"
+mimalloc = "0.1.52"
+toml = "1.2.1"
+# dev-only
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tempfile = "3"
+rcgen = "0.14.10"
+
+[profile.release]
+opt-level = "s"        # provisional until X1
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind"       # deliberate: a panicking plugin is restarted, not fatal (main plan section 3)
+
+[profile.release-o3]
+inherits = "release"
+opt-level = 3
+
+[profile.release-oz]
+inherits = "release"
+opt-level = "z"
+
+[profile.bloat]        # cargo-bloat needs symbols
+inherits = "release"
+strip = false

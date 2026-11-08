@@ -1,0 +1,31 @@
+[package]
+name = "lar-plugin-api"
+description = "The contract between Lar's core and its integrations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Test helpers (FakeBackend, fake_ctx, test_http_client) for plugin authors.
+testing = ["dep:rustls"]
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+jiff.workspace = true
+reqwest.workspace = true
+rustls = { workspace = true, optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

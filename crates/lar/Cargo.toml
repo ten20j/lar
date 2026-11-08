@@ -1,0 +1,44 @@
+[package]
+name = "lar"
+description = "Lar: a small home-automation hub"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ntfy", "store-sqlite"]
+ntfy = ["dep:lar-plugin-ntfy"]
+store-sqlite = ["lar-store/sqlite"]
+store-redb = ["lar-store/redb"]
+ui = ["lar-api/ui"]
+webpki-roots = ["lar-core/webpki-roots"]
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+lar-api.workspace = true
+lar-automation.workspace = true
+lar-config.workspace = true
+lar-core.workspace = true
+lar-plugin-api.workspace = true
+lar-plugin-ntfy = { workspace = true, optional = true }
+lar-store.workspace = true
+mimalloc = { workspace = true, optional = true }
+reqwest.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+mock-ntfy.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

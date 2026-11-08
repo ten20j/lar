@@ -30,3 +30,6 @@ state/
 .vscode/
 *.swp
 *~
+
+# Footprint harness lock (parallel agents take turns measuring)
+bench/.measure.lock

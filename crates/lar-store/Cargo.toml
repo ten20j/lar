@@ -1,0 +1,32 @@
+[package]
+name = "lar-store"
+description = "Lar's durable state store: SQLite or redb behind one trait"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["dep:rusqlite"]
+redb = ["dep:redb"]
+# The shared backend test-suite; needs temp dirs, so it pulls tempfile in.
+conformance = ["dep:tempfile", "dep:jiff"]
+
+[dependencies]
+jiff = { workspace = true, optional = true }
+lar-plugin-api.workspace = true
+redb = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
+serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
