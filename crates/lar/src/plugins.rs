@@ -6,6 +6,8 @@ use lar_plugin_api::Integration;
 #[allow(dead_code)] // card W2 (the hub's plugin list) uses it
 pub fn compiled_in() -> &'static [&'static str] {
     &[
+        #[cfg(feature = "dyson")]
+        "dyson",
         #[cfg(feature = "home_connect")]
         "home_connect",
         #[cfg(feature = "lg_thinq")]
@@ -20,6 +22,8 @@ pub fn compiled_in() -> &'static [&'static str] {
 /// A fresh, unconfigured plugin for a config file stem, if one is compiled in.
 pub fn new_plugin(domain: &str) -> Option<Box<dyn Integration>> {
     match domain {
+        #[cfg(feature = "dyson")]
+        "dyson" => Some(Box::new(lar_plugin_dyson::Dyson::default())),
         #[cfg(feature = "home_connect")]
         "home_connect" => Some(Box::new(lar_plugin_home_connect::HomeConnect::default())),
         #[cfg(feature = "lg_thinq")]

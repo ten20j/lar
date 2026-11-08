@@ -1,0 +1,20 @@
+[package]
+name = "lar-mqtt"
+description = "Lar's small MQTT 3.1/3.1.1 client (QoS 0 and 1, plain TCP)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ring.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -329,6 +329,12 @@ async fn call_inner(hub: Hub, path: String, body: Value) -> Result<(), Fail> {
     Ok(())
 }
 
+/// `lar states [prefix] [--attributes]`: entity states from the running hub.
+pub fn states(client: &ClientArgs, prefix: Option<&str>, attributes: bool) -> ExitCode {
+    let _ = (client, prefix, attributes);
+    todo!("card CS")
+}
+
 /// `lar status`: plugins, automations and the entity count.
 pub fn status(client: &ClientArgs) -> ExitCode {
     finish(connect(client).and_then(|hub| block_on(status_inner(hub))))

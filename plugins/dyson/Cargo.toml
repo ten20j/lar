@@ -1,0 +1,30 @@
+[package]
+name = "lar-plugin-dyson"
+description = "Lar's Dyson integration (Pure Hot+Cool Link over local MQTT)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+lar-mqtt.workspace = true
+lar-plugin-api.workspace = true
+ring.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+lar-plugin-api = { workspace = true, features = ["testing"] }
+mock-dyson.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+
+[lints]
+workspace = true

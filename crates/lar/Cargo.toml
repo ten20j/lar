@@ -8,11 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "ui"]
+default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "ui"]
 home_connect = ["dep:lar-plugin-home-connect"]
 lg_thinq = ["dep:lar-plugin-lg-thinq"]
 pushover = ["dep:lar-plugin-pushover"]
 ntfy = ["dep:lar-plugin-ntfy"]
+dyson = ["dep:lar-plugin-dyson"]
 store-sqlite = ["lar-store/sqlite"]
 store-redb = ["lar-store/redb"]
 ui = ["lar-api/ui"]
@@ -30,6 +31,7 @@ lar-config.workspace = true
 lar-core.workspace = true
 lar-platform.workspace = true
 lar-plugin-api.workspace = true
+lar-plugin-dyson = { workspace = true, optional = true }
 lar-plugin-home-connect = { workspace = true, optional = true }
 lar-plugin-lg-thinq = { workspace = true, optional = true }
 lar-plugin-ntfy = { workspace = true, optional = true }
@@ -45,6 +47,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 mock-cloud.workspace = true
+mock-dyson.workspace = true
 mock-ntfy.workspace = true
 lar-api = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

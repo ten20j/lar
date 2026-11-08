@@ -816,6 +816,7 @@ dependencies = [
  "lar-core",
  "lar-platform",
  "lar-plugin-api",
+ "lar-plugin-dyson",
  "lar-plugin-home-connect",
  "lar-plugin-lg-thinq",
  "lar-plugin-ntfy",
@@ -823,6 +824,7 @@ dependencies = [
  "lar-store",
  "mimalloc",
  "mock-cloud",
+ "mock-dyson",
  "mock-ntfy",
  "reqwest",
  "serde_json",
@@ -903,6 +905,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lar-mqtt"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "lar-platform"
 version = "0.1.0"
 dependencies = [
@@ -926,6 +938,25 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "lar-plugin-dyson"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures-util",
+ "jiff",
+ "lar-mqtt",
+ "lar-plugin-api",
+ "mock-dyson",
+ "ring",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1123,6 +1154,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "mock-dyson"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "lar-mqtt",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

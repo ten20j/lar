@@ -2,12 +2,14 @@
 resolver = "3"
 members = [
     "crates/*",
+    "plugins/dyson",
     "plugins/ntfy",
     "plugins/home_connect",
     "plugins/lg_thinq",
     "plugins/pushover",
     "tools/mock-ntfy",
     "tools/mock-cloud",
+    "tools/mock-dyson",
     "xtask",
 ]
 
@@ -30,12 +32,15 @@ lar-automation = { path = "crates/lar-automation" }
 lar-store = { path = "crates/lar-store", default-features = false }
 lar-api = { path = "crates/lar-api" }
 lar-platform = { path = "crates/lar-platform" }
+lar-mqtt = { path = "crates/lar-mqtt" }
+lar-plugin-dyson = { path = "plugins/dyson" }
 lar-plugin-ntfy = { path = "plugins/ntfy" }
 lar-plugin-home-connect = { path = "plugins/home_connect" }
 lar-plugin-lg-thinq = { path = "plugins/lg_thinq" }
 lar-plugin-pushover = { path = "plugins/pushover" }
 mock-ntfy = { path = "tools/mock-ntfy" }
 mock-cloud = { path = "tools/mock-cloud" }
+mock-dyson = { path = "tools/mock-dyson" }
 
 # External crates (versions and features from Phase 0 plan section 5.1)
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "time", "net", "signal", "sync", "io-util"] }
