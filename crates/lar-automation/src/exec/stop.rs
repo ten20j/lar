@@ -1,18 +1,32 @@
-//! The `stop:` step. Stub: card XA fills this in.
-#![allow(dead_code)]
+//! The `stop:` step.
 
 use std::sync::Arc;
 
-use lar_config::Step;
+use lar_config::{Step, StepKind};
 
-use super::{Executor, Scope, StepOut};
+use super::{Executor, Flow, Scope, StepError, StepOut};
 
 /// Runs one `stop` step.
 pub(crate) async fn run(
-    _ex: &Arc<Executor>,
-    _step: &Step,
-    _scope: &mut Scope,
+    ex: &Arc<Executor>,
+    step: &Step,
+    scope: &mut Scope,
     _path: &str,
 ) -> StepOut {
-    todo!("card XA")
+    let StepKind::Stop { reason, error } = &step.kind else {
+        return Err(StepError::Failed("not a stop step".into()));
+    };
+    let reason = ex
+        .deps
+        .templates
+        .render_str(reason, &scope.vars)
+        .map_err(StepError::Failed)?;
+    let summary = format!("stop: {reason}");
+    Ok((
+        Flow::Stop {
+            reason,
+            error: *error,
+        },
+        summary,
+    ))
 }
