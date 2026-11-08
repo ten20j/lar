@@ -621,7 +621,7 @@ Only the block that matches `kind` (`size`, `idle` or `startup`) is present. Val
 ### A1: State machine and event bus
 
 - **Owns:** `crates/lar-core/src/state.rs`, `bus.rs`, `crates/lar-core/tests/state.rs`.
-- **Build:** `Bus` and `StateMachine` as in §5.5. Store states in a `std::sync::RwLock<HashMap<EntityId, Arc<State>>>`. Work out the change under the lock, release it, then send the event.
+- **Build:** `Bus` and `StateMachine` as in §5.5. Store states in a `std::sync::RwLock<HashMap<EntityId, Arc<State>>>`. Send the event before releasing the lock, so two updates to one entity always reach the bus (and the store) in order; `broadcast::send` never blocks.
 - **Semantics (HA's; don't change):**
 
   | Call | Result |

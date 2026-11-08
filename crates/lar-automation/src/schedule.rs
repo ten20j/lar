@@ -22,7 +22,7 @@ pub struct DailyAt {
     pub weekdays: Vec<Weekday>,
 }
 
-/// Parses a field of exactly `len` ASCII digits (or 1..=`len` when `loose`).
+/// Parses a field of `min_len..=max_len` ASCII digits whose value is at most `max`.
 fn digits(s: &str, min_len: usize, max_len: usize, max: i8) -> Option<i8> {
     if s.len() < min_len || s.len() > max_len || !s.bytes().all(|b| b.is_ascii_digit()) {
         return None;

@@ -76,29 +76,29 @@ impl StateMachine {
             return Err(PublishError::TooLong);
         }
         let now = self.clock.now();
-        let (old, new) = {
-            let mut map = self.states.write().unwrap_or_else(PoisonError::into_inner);
-            let old = map.get(id.as_str()).cloned();
-            let last_changed = match &old {
-                Some(o) if o.state == state && o.attributes == attributes => return Ok(None),
-                Some(o) if o.state == state => o.last_changed,
-                _ => now,
-            };
-            let new = Arc::new(State {
-                entity_id: id.clone(),
-                state,
-                attributes,
-                last_changed,
-                last_updated: now,
-            });
-            map.insert(id.as_str().to_owned(), Arc::clone(&new));
-            (old, new)
+        let mut map = self.states.write().unwrap_or_else(PoisonError::into_inner);
+        let old = map.get(id.as_str()).cloned();
+        let last_changed = match &old {
+            Some(o) if o.state == state && o.attributes == attributes => return Ok(None),
+            Some(o) if o.state == state => o.last_changed,
+            _ => now,
         };
+        let new = Arc::new(State {
+            entity_id: id.clone(),
+            state,
+            attributes,
+            last_changed,
+            last_updated: now,
+        });
+        map.insert(id.as_str().to_owned(), Arc::clone(&new));
+        // Send before releasing the lock, so two updates to one entity always reach the bus
+        // (and the store) in the order they were applied. broadcast::send never blocks.
         self.bus.send(Event::StateChanged {
             entity_id: id.clone(),
             old,
             new: Arc::clone(&new),
         });
+        drop(map);
         Ok(Some(new))
     }
 }
