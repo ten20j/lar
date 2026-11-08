@@ -18,10 +18,11 @@ pub struct CoreBackend {
     states: Arc<StateMachine>,
     bus: Bus,
     clock: Arc<dyn Clock>,
-    /// Backs the plugins' kv namespaces; card A uses it.
-    #[allow(dead_code)]
+    /// Backs the plugins' kv namespaces.
     kv: Arc<dyn Kv>,
     owned: RwLock<HashMap<&'static str, HashSet<EntityId>>>,
+    /// Friendly names from declarations, used to fill in `friendly_name` on publish.
+    names: RwLock<HashMap<EntityId, String>>,
     health: Mutex<HashMap<&'static str, Health>>,
 }
 
@@ -39,6 +40,7 @@ impl CoreBackend {
             clock,
             kv,
             owned: RwLock::new(HashMap::new()),
+            names: RwLock::new(HashMap::new()),
             health: Mutex::new(HashMap::new()),
         }
     }
@@ -59,8 +61,28 @@ impl CoreBackend {
     }
 
     /// The plugin that owns `entity`, if any.
-    pub fn owner_of(&self, _entity: &EntityId) -> Option<&'static str> {
-        todo!("card A")
+    pub fn owner_of(&self, entity: &EntityId) -> Option<&'static str> {
+        let owned = self.owned.read().unwrap_or_else(PoisonError::into_inner);
+        owned
+            .iter()
+            .find(|(_, ids)| ids.contains(entity))
+            .map(|(&domain, _)| domain)
+    }
+
+    /// Like [`declare`](Self::declare), and remembers each entity's name.
+    pub fn declare_described(&self, domain: &'static str, entities: &[EntityDesc]) {
+        self.remember_names(entities);
+        let ids: Vec<EntityId> = entities.iter().map(|e| e.id.clone()).collect();
+        self.declare(domain, &ids);
+    }
+
+    fn remember_names(&self, entities: &[EntityDesc]) {
+        let mut names = self.names.write().unwrap_or_else(PoisonError::into_inner);
+        for e in entities {
+            if let Some(n) = &e.name {
+                names.insert(e.id.clone(), n.clone());
+            }
+        }
     }
 
     /// The entities `domain` declared, sorted.
@@ -101,6 +123,13 @@ impl CtxBackend for CoreBackend {
         if !is_owner {
             return Err(PublishError::NotOwned(entity.clone()));
         }
+        let mut attributes = attributes;
+        if !attributes.contains_key("friendly_name") {
+            let names = self.names.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(name) = names.get(entity) {
+                attributes.insert("friendly_name".to_owned(), name.clone().into());
+            }
+        }
         self.states.set(entity, state, attributes).map(|_| ())
     }
 
@@ -121,21 +150,53 @@ impl CtxBackend for CoreBackend {
 
     fn add_entities(
         &self,
-        _domain: &'static str,
-        _entities: &[EntityDesc],
+        domain: &'static str,
+        entities: &[EntityDesc],
     ) -> Result<(), PublishError> {
-        todo!("card A")
+        {
+            // One write lock for the check and the insert, so a concurrent add can't slip between.
+            let mut owned = self.owned.write().unwrap_or_else(PoisonError::into_inner);
+            for e in entities {
+                if let Some((&owner, _)) = owned
+                    .iter()
+                    .find(|(d, ids)| **d != domain && ids.contains(&e.id))
+                {
+                    return Err(PublishError::OwnedByOther {
+                        entity: e.id.clone(),
+                        owner: owner.to_owned(),
+                    });
+                }
+            }
+            owned
+                .entry(domain)
+                .or_default()
+                .extend(entities.iter().map(|e| e.id.clone()));
+        }
+        self.remember_names(entities);
+        for e in entities {
+            if crate::StateReader::get(self.states.as_ref(), e.id.as_str()).is_none() {
+                // Cannot fail: "unknown" is short.
+                let _ = self.states.set(&e.id, UNKNOWN, Attributes::new());
+            }
+        }
+        Ok(())
     }
 
     fn kv_get(
         &self,
-        _domain: &'static str,
-        _key: &str,
+        domain: &'static str,
+        key: &str,
     ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>> {
-        todo!("card A")
+        let fut = self.kv.get(&kv_key(domain, key));
+        Box::pin(async move { fut.await.map_err(|e| PluginError::Other(e.into())) })
     }
 
-    fn kv_put(&self, _domain: &'static str, _key: &str, _value: Vec<u8>) {
-        todo!("card A")
+    fn kv_put(&self, domain: &'static str, key: &str, value: Vec<u8>) {
+        self.kv.put(&kv_key(domain, key), value);
     }
+}
+
+/// A plugin's key in the shared store, namespaced by its domain.
+fn kv_key(domain: &str, key: &str) -> String {
+    format!("plugin/{domain}/{key}")
 }

@@ -36,11 +36,20 @@ pub enum RunStep {
 pub struct Probe {
     pub setups: Mutex<usize>,
     pub run_starts: Mutex<Vec<Instant>>,
+    /// How many `run` calls saw cancellation and returned.
+    pub run_cancelled: Mutex<usize>,
 }
 
 impl Probe {
     pub fn setups(&self) -> usize {
         *self.setups.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn run_cancelled(&self) -> usize {
+        *self
+            .run_cancelled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn run_starts(&self) -> Vec<Instant> {
@@ -58,6 +67,12 @@ pub struct TestPlugin {
     /// domain and the call data, `panic` panics, `hang` never returns, `fail` errors, and
     /// `publish` publishes `on` to every target.
     pub actions: Vec<(&'static str, &'static str)>,
+    /// Like `actions`, but declared as entity actions (routed by target owner).
+    pub entity_actions: Vec<(&'static str, &'static str)>,
+    /// Echoed in `echo` responses, so a test can tell instances of one domain apart.
+    pub generation: u32,
+    /// Shared across plugins: one `domain:target,target` line per `echo` call, in call order.
+    pub call_log: Option<Arc<Mutex<Vec<String>>>>,
     pub setup_script: VecDeque<SetupStep>,
     pub run_script: VecDeque<RunStep>,
     pub probe: Arc<Probe>,
@@ -65,11 +80,18 @@ pub struct TestPlugin {
 
 impl TestPlugin {
     pub fn new(domain: &'static str) -> (Self, Arc<Probe>) {
-        let probe = Arc::new(Probe::default());
+        Self::with_probe(domain, Arc::new(Probe::default()))
+    }
+
+    /// A plugin that reports to an existing probe.
+    pub fn with_probe(domain: &'static str, probe: Arc<Probe>) -> (Self, Arc<Probe>) {
         let p = Self {
             domain,
             entities: Vec::new(),
             actions: Vec::new(),
+            entity_actions: Vec::new(),
+            generation: 0,
+            call_log: None,
             setup_script: VecDeque::new(),
             run_script: VecDeque::new(),
             probe: probe.clone(),
@@ -84,6 +106,21 @@ impl TestPlugin {
 
     pub fn action(mut self, domain: &'static str, name: &'static str) -> Self {
         self.actions.push((domain, name));
+        self
+    }
+
+    pub fn entity_action(mut self, domain: &'static str, name: &'static str) -> Self {
+        self.entity_actions.push((domain, name));
+        self
+    }
+
+    pub fn call_log(mut self, log: &Arc<Mutex<Vec<String>>>) -> Self {
+        self.call_log = Some(log.clone());
+        self
+    }
+
+    pub fn generation(mut self, generation: u32) -> Self {
+        self.generation = generation;
         self
     }
 
@@ -136,6 +173,11 @@ impl Integration for TestPlugin {
                 .actions
                 .iter()
                 .map(|(d, n)| ActionDesc::service(d, n))
+                .chain(
+                    self.entity_actions
+                        .iter()
+                        .map(|(d, n)| ActionDesc::entity(d, n)),
+                )
                 .collect(),
         })
     }
@@ -162,6 +204,11 @@ impl Integration for TestPlugin {
             }
             None => {
                 ctx.cancelled().await;
+                *self
+                    .probe
+                    .run_cancelled
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) += 1;
                 Ok(())
             }
         }
@@ -169,7 +216,21 @@ impl Integration for TestPlugin {
 
     async fn call(&self, ctx: &Ctx, call: ActionCall) -> Result<serde_json::Value, PluginError> {
         match call.name.as_str() {
-            "echo" => Ok(serde_json::json!({ "plugin": self.domain, "data": call.data })),
+            "echo" | "turn_on" => {
+                if let Some(log) = &self.call_log {
+                    let targets: Vec<&str> = call.target.iter().map(|t| t.as_str()).collect();
+                    log.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(format!("{}:{}", self.domain, targets.join(",")));
+                }
+                Ok(serde_json::json!({
+                "plugin": self.domain,
+                "generation": self.generation,
+                "data": call.data,
+                    "targets": call.target.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
+                }))
+            }
+            "fail" => Err(PluginError::BadData("scripted call failure".into())),
             "panic" => panic!("scripted call panic"),
             "hang" => {
                 std::future::pending::<()>().await;

@@ -1,10 +1,14 @@
 //! The plugin supervisor: sets plugins up, runs them, and restarts them when they fail.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lar_plugin_api::{Ctx, CtxBackend, EntityId, Health, Integration, PluginConfig, Setup};
-use tokio::task::{JoinHandle, JoinSet};
+use lar_plugin_api::{
+    Attributes, BoxFuture, Ctx, CtxBackend, EntityDesc, EntityId, Health, Integration,
+    PluginConfig, PluginError, PublishError, Setup,
+};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
@@ -58,7 +62,9 @@ struct Shared {
     backend: Arc<CoreBackend>,
     registry: Arc<ActionRegistry>,
     clock: Arc<dyn Clock>,
-    cancel: CancellationToken,
+    http: reqwest::Client,
+    /// Cancelled at shutdown; each plugin's own token is a child of it.
+    root: CancellationToken,
 }
 
 enum Attempt {
@@ -112,8 +118,7 @@ impl Shared {
     ) -> Result<(), String> {
         self.registry
             .register(domain, Arc::clone(plugin), ctx, &setup.actions)?;
-        let ids: Vec<EntityId> = setup.entities.into_iter().map(|e| e.id).collect();
-        self.backend.declare(domain, &ids);
+        self.backend.declare_described(domain, &setup.entities);
         self.backend.set_health(domain, Health::Ok);
         Ok(())
     }
@@ -125,17 +130,18 @@ impl Shared {
         mut plugin: Box<dyn Integration>,
         ctx: Ctx,
         mut config: PluginConfig,
+        cancel: CancellationToken,
     ) {
         let mut backoff = INITIAL_BACKOFF;
         loop {
             tokio::select! {
-                () = self.cancel.cancelled() => return,
+                () = cancel.cancelled() => return,
                 () = self.clock.sleep(backoff) => {}
             }
             match self.try_setup(domain, plugin, ctx.clone(), config).await {
                 Attempt::Ready(plugin) => {
                     info!(plugin = domain, "setup succeeded on retry");
-                    return self.run_loop(domain, plugin, ctx).await;
+                    return self.run_loop(domain, plugin, ctx, cancel).await;
                 }
                 Attempt::Retry(p, c, msg) => {
                     warn!(plugin = domain, "{msg}; retrying in {:?}", backoff * 2);
@@ -154,14 +160,20 @@ impl Shared {
     }
 
     /// Runs the plugin's `run`, restarting it with backoff until cancelled.
-    async fn run_loop(&self, domain: &'static str, plugin: Arc<dyn Integration>, ctx: Ctx) {
+    async fn run_loop(
+        &self,
+        domain: &'static str,
+        plugin: Arc<dyn Integration>,
+        ctx: Ctx,
+        cancel: CancellationToken,
+    ) {
         let mut backoff = INITIAL_BACKOFF;
         loop {
             let started = tokio::time::Instant::now();
             let (p, c) = (Arc::clone(&plugin), ctx.clone());
             let mut task = AbortOnDrop(tokio::spawn(async move { p.run(c).await }));
             let outcome = (&mut task.0).await;
-            if self.cancel.is_cancelled() {
+            if cancel.is_cancelled() {
                 return;
             }
             let reason = match outcome {
@@ -177,7 +189,7 @@ impl Shared {
             self.backend
                 .mark_unavailable(&self.backend.entities(domain));
             tokio::select! {
-                () = self.cancel.cancelled() => return,
+                () = cancel.cancelled() => return,
                 () = self.clock.sleep(backoff) => {}
             }
             backoff = (backoff * 2).min(MAX_BACKOFF);
@@ -201,12 +213,59 @@ fn describe(e: tokio::task::JoinError) -> String {
     }
 }
 
+/// One plugin's place in the supervisor: its cancellation token and the task running its retry
+/// or run loop. A plugin that failed fatally has no task.
+struct Slot {
+    cancel: CancellationToken,
+    task: Option<JoinHandle<()>>,
+}
+
+/// A backend for [`Supervisor::validate`]: accepts everything, stores nothing.
+struct ThrowawayBackend;
+
+impl CtxBackend for ThrowawayBackend {
+    fn publish(
+        &self,
+        _domain: &'static str,
+        _entity: &EntityId,
+        _state: String,
+        _attributes: Attributes,
+    ) -> Result<(), PublishError> {
+        Ok(())
+    }
+
+    fn set_health(&self, _domain: &'static str, _health: Health) {}
+
+    fn now(&self) -> jiff::Timestamp {
+        jiff::Timestamp::now()
+    }
+
+    fn add_entities(
+        &self,
+        _domain: &'static str,
+        _entities: &[EntityDesc],
+    ) -> Result<(), PublishError> {
+        Ok(())
+    }
+
+    fn kv_get(
+        &self,
+        _domain: &'static str,
+        _key: &str,
+    ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn kv_put(&self, _domain: &'static str, _key: &str, _value: Vec<u8>) {}
+}
+
 /// Runs plugins and restarts them when they fail.
 pub struct Supervisor {
     shared: Arc<Shared>,
-    // Plain locks, never held across an await: `apply` adds plugins after `start` returned.
-    domains: Mutex<Vec<&'static str>>,
-    tasks: Mutex<JoinSet<()>>,
+    // Plain lock, never held across an await: `apply` changes slots after `start` returned.
+    slots: Mutex<HashMap<&'static str, Slot>>,
+    /// Serializes `apply`, so two replacements of one domain can't interleave.
+    applying: tokio::sync::Mutex<()>,
 }
 
 impl Supervisor {
@@ -224,45 +283,21 @@ impl Supervisor {
         ));
         let registry = Arc::new(ActionRegistry::new(Arc::clone(&backend)));
         let shared = Arc::new(Shared {
-            backend: Arc::clone(&backend),
+            backend,
             registry: Arc::clone(&registry),
-            clock: Arc::clone(&deps.clock),
-            cancel: deps.cancel.clone(),
+            clock: deps.clock,
+            http: deps.http,
+            root: deps.cancel,
         });
-        let mut tasks = JoinSet::new();
-        let mut domains = Vec::new();
-        for (plugin, config) in plugins {
-            let domain = plugin.domain();
-            domains.push(domain);
-            let ctx = Ctx::new(
-                domain,
-                Arc::clone(&backend) as Arc<dyn CtxBackend>,
-                deps.http.clone(),
-                deps.cancel.child_token(),
-            );
-            match shared.try_setup(domain, plugin, ctx.clone(), config).await {
-                Attempt::Ready(plugin) => {
-                    info!(plugin = domain, "plugin is up");
-                    let s = Arc::clone(&shared);
-                    tasks.spawn(async move { s.run_loop(domain, plugin, ctx).await });
-                }
-                Attempt::Retry(plugin, config, msg) => {
-                    warn!(plugin = domain, "{msg}; retrying in the background");
-                    backend.set_health(domain, Health::Down(msg));
-                    let s = Arc::clone(&shared);
-                    tasks.spawn(s.retry_then_run(domain, plugin, ctx, config));
-                }
-                Attempt::Fatal(msg) => {
-                    error!(plugin = domain, "{msg}");
-                    backend.set_health(domain, Health::Down(msg));
-                }
-            }
-        }
         let supervisor = Arc::new(Supervisor {
             shared,
-            domains: Mutex::new(domains),
-            tasks: Mutex::new(tasks),
+            slots: Mutex::new(HashMap::new()),
+            applying: tokio::sync::Mutex::new(()),
         });
+        for (plugin, config) in plugins {
+            // Failures are already logged and reported as health.
+            let _ = supervisor.apply(plugin, config).await;
+        }
         (supervisor, registry)
     }
 
@@ -270,25 +305,109 @@ impl Supervisor {
     /// Err carries the setup error; on a retryable error the plugin keeps retrying in the background.
     pub async fn apply(
         &self,
-        _plugin: Box<dyn Integration>,
-        _config: PluginConfig,
+        plugin: Box<dyn Integration>,
+        config: PluginConfig,
     ) -> Result<(), String> {
-        todo!("card A")
+        let _serial = self.applying.lock().await;
+        let shared = &self.shared;
+        let domain = plugin.domain();
+
+        let old = self
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(domain);
+        if let Some(Slot { cancel, task }) = old {
+            cancel.cancel();
+            if let Some(mut task) = task
+                && tokio::time::timeout(SHUTDOWN_GRACE, &mut task)
+                    .await
+                    .is_err()
+            {
+                warn!(
+                    plugin = domain,
+                    "old instance ignored cancellation; aborting"
+                );
+                task.abort();
+                let _ = task.await;
+            }
+        }
+        shared.registry.unregister(domain);
+        shared
+            .backend
+            .mark_unavailable(&shared.backend.entities(domain));
+
+        let cancel = shared.root.child_token();
+        let ctx = Ctx::new(
+            domain,
+            Arc::clone(&shared.backend) as Arc<dyn CtxBackend>,
+            shared.http.clone(),
+            cancel.clone(),
+        );
+        let (task, result) = match shared.try_setup(domain, plugin, ctx.clone(), config).await {
+            Attempt::Ready(plugin) => {
+                info!(plugin = domain, "plugin is up");
+                let (s, c) = (Arc::clone(shared), cancel.clone());
+                let task = tokio::spawn(async move { s.run_loop(domain, plugin, ctx, c).await });
+                (Some(task), Ok(()))
+            }
+            Attempt::Retry(plugin, config, msg) => {
+                warn!(plugin = domain, "{msg}; retrying in the background");
+                shared.backend.set_health(domain, Health::Down(msg.clone()));
+                let (s, c) = (Arc::clone(shared), cancel.clone());
+                let task = tokio::spawn(async move {
+                    s.retry_then_run(domain, plugin, ctx, config, c).await;
+                });
+                (Some(task), Err(msg))
+            }
+            Attempt::Fatal(msg) => {
+                error!(plugin = domain, "{msg}");
+                shared.backend.set_health(domain, Health::Down(msg.clone()));
+                (None, Err(msg))
+            }
+        };
+        self.slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(domain, Slot { cancel, task });
+        result
     }
 
     /// Runs `setup` against a throwaway context (no states, no registry, kv always empty).
     pub async fn validate(
-        _plugin: Box<dyn Integration>,
-        _config: &PluginConfig,
+        plugin: Box<dyn Integration>,
+        config: &PluginConfig,
     ) -> Result<Setup, String> {
-        todo!("card A")
+        let http =
+            crate::http::client(&crate::http::HttpOptions::default()).map_err(|e| e.to_string())?;
+        let ctx = Ctx::new(
+            plugin.domain(),
+            Arc::new(ThrowawayBackend),
+            http,
+            CancellationToken::new(),
+        );
+        let config = config.clone();
+        let mut plugin = plugin;
+        // Its own task, so a panic in `setup` is an error, not a crash.
+        let task = tokio::spawn(async move {
+            tokio::time::timeout(SETUP_TIMEOUT, plugin.setup(&ctx, &config)).await
+        });
+        match task.await {
+            Ok(Ok(Ok(setup))) => Ok(setup),
+            Ok(Ok(Err(e))) => Err(format!("setup failed: {e}")),
+            Ok(Err(_)) => Err(format!(
+                "setup timed out after {} s",
+                SETUP_TIMEOUT.as_secs()
+            )),
+            Err(e) => Err(format!("setup panicked: {}", describe(e))),
+        }
     }
 
     /// Each plugin's current health, sorted by domain.
     pub fn health(&self) -> Vec<(&'static str, Health)> {
-        let domains = self.domains.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut out: Vec<(&'static str, Health)> = domains
-            .iter()
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out: Vec<(&'static str, Health)> = slots
+            .keys()
             .map(|&d| {
                 let h = self
                     .shared
@@ -304,18 +423,26 @@ impl Supervisor {
 
     /// Cancels, waits up to 5 s, then aborts what's left.
     pub async fn shutdown(&self) {
-        self.shared.cancel.cancel();
+        self.shared.root.cancel();
         // Taken out so the lock is not held across an await.
-        let mut tasks =
-            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut tasks: Vec<JoinHandle<()>> = {
+            let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+            slots.values_mut().filter_map(|s| s.task.take()).collect()
+        };
         let drained = tokio::time::timeout(SHUTDOWN_GRACE, async {
-            while tasks.join_next().await.is_some() {}
+            for t in &mut tasks {
+                let _ = t.await;
+            }
         })
         .await;
         if drained.is_err() {
-            warn!("{} plugin task(s) ignored shutdown; aborting", tasks.len());
-            tasks.abort_all();
-            while tasks.join_next().await.is_some() {}
+            warn!("plugin task(s) ignored shutdown; aborting");
+            for t in &tasks {
+                t.abort();
+            }
+            for t in tasks {
+                let _ = t.await;
+            }
         }
     }
 }
