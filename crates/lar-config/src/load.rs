@@ -166,7 +166,14 @@ fn load_plugins(
         let Some(text) = secrets.substitute(&text, &path, errors) else {
             continue;
         };
-        out.insert(stem, PluginConfig { path, text });
+        out.insert(
+            stem,
+            PluginConfig {
+                path,
+                text,
+                redact: secrets.redactions().to_vec(),
+            },
+        );
     }
     out
 }

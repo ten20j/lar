@@ -184,16 +184,19 @@ pub struct Setup {
 }
 
 /// A plugin's YAML file, unparsed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PluginConfig {
     /// Where the file lives, for error messages.
     pub path: PathBuf,
-    /// The file's text.
+    /// The file's text, with `!secret` references already replaced by their values.
     pub text: String,
+    /// Secret values substituted into `text`. `parse` replaces each with `<secret>` in its
+    /// error messages, because serde errors often quote the offending value.
+    pub redact: Vec<String>,
 }
 
 impl PluginConfig {
-    /// serde-saphyr; the error message includes path:line:column.
+    /// serde-saphyr; the error message includes path:line:column and never a secret value.
     pub fn parse<T: DeserializeOwned>(&self) -> Result<T, PluginError> {
         serde_saphyr::from_str::<T>(&self.text).map_err(|e| {
             let prefix = match e.location() {
@@ -202,7 +205,12 @@ impl PluginConfig {
             };
             // The default Display repeats the position and appends a source snippet, so take
             // just the message text and add the position once ourselves.
-            let message = DefaultMessageFormatter.format_message(e.without_snippet());
+            let mut message = DefaultMessageFormatter
+                .format_message(e.without_snippet())
+                .into_owned();
+            for secret in self.redact.iter().filter(|s| !s.is_empty()) {
+                message = message.replace(secret.as_str(), "<secret>");
+            }
             PluginError::Config(format!("{prefix}: {message}"))
         })
     }
@@ -316,6 +324,7 @@ mod tests {
         let cfg = PluginConfig {
             path: PathBuf::from("plugins/ntfy.yaml"),
             text: "topic: t\n\nbogus: 1\n".into(),
+            redact: vec![],
         };
         let err = cfg.parse::<Demo>().unwrap_err().to_string();
         assert!(err.starts_with("config: plugins/ntfy.yaml:"), "{err}");
@@ -330,7 +339,26 @@ mod tests {
         let cfg = PluginConfig {
             path: "p.yaml".into(),
             text: "topic: abc\n".into(),
+            redact: vec![],
         };
         assert_eq!(cfg.parse::<Demo>().unwrap().topic, "abc");
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[allow(dead_code)] // only the parse error matters
+    struct Port {
+        port: u16,
+    }
+
+    #[test]
+    fn parse_error_redacts_secret_values() {
+        // As if `port: !secret p` had been substituted with a bad value.
+        let cfg = PluginConfig {
+            path: "plugins/x.yaml".into(),
+            text: "port: hunter2-not-a-number\n".into(),
+            redact: vec!["hunter2-not-a-number".into()],
+        };
+        let err = cfg.parse::<Port>().unwrap_err().to_string();
+        assert!(!err.contains("hunter2"), "{err}");
     }
 }

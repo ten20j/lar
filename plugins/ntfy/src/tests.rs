@@ -17,6 +17,7 @@ fn cfg(text: String) -> PluginConfig {
     PluginConfig {
         path: "ntfy.yaml".into(),
         text,
+        redact: vec![],
     }
 }
 

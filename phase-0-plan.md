@@ -288,10 +288,11 @@ pub struct ActionDesc { pub domain: String, pub name: String }
 pub struct ActionCall { pub domain: String, pub name: String, pub target: Vec<EntityId>, pub data: serde_json::Value }
 pub struct Setup { pub entities: Vec<EntityDesc>, pub actions: Vec<ActionDesc> }
 
-/// A plugin's YAML file, unparsed.
-pub struct PluginConfig { pub path: PathBuf, pub text: String }
+/// A plugin's YAML file, unparsed, with `!secret` values already substituted by lar-config.
+pub struct PluginConfig { pub path: PathBuf, pub text: String, pub redact: Vec<String> }
 impl PluginConfig {
-    /// serde-saphyr; the error message includes path:line:column.
+    /// serde-saphyr; the error message includes path:line:column, and every `redact` value
+    /// is replaced with `<secret>` (serde errors often quote the offending value).
     pub fn parse<T: DeserializeOwned>(&self) -> Result<T, PluginError>;
 }
 
