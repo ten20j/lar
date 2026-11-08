@@ -58,6 +58,11 @@ pub enum Backend {
 }
 
 /// Opens (creating if needed) the store at `path`.
+// With no backend feature, `Backend` has no variants and `path` goes unused.
+#[cfg_attr(
+    not(any(feature = "sqlite", feature = "redb")),
+    allow(unused_variables)
+)]
 pub fn open(backend: Backend, path: &Path) -> Result<Box<dyn Store>, StoreError> {
     match backend {
         #[cfg(feature = "sqlite")]

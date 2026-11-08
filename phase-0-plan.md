@@ -87,6 +87,7 @@ Wave 5   quiet re-measure, 24 h soak on M1 + Pi, baseline report, main plan upda
 
 - The main session orchestrates. Each chunk is an `Agent` call with `model: sonnet` and `isolation: worktree`. Its prompt is **§4 (rules) + §5 (contracts) + its card**, and it may read the main plan for background.
 - **Run at most 3–4 agents at once on the Mac mini.** It has 8 GB and the HA VM holds about 6 GB. Point every worktree at one shared `CARGO_TARGET_DIR` (for example `~/.cache/lar-target`) and set `CARGO_BUILD_JOBS=4`, so dependencies compile once and builds take turns. Tests use the dev profile; release (LTO) builds happen only in H, W and the X chunks.
+- **Agents' shell sandbox rejects `source`, heredocs and `$HOME`,** and `cargo` isn't on PATH in a fresh shell. Every brief gives the literal form: `CARGO_TARGET_DIR=/Users/jimhe/.cache/lar-target CARGO_BUILD_JOBS=4 PATH=/Users/jimhe/.cargo/bin:/usr/bin:/bin cargo …`. Agents write files with the Write tool, not heredocs.
 - Review each diff against its card before merging. Send fixes back to the **same** agent (`SendMessage`), not a new one.
 - After each wave merges, run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace --all-features`.
 - **No measurements while anything else builds.** The harness lock stops two measurements overlapping; the numbers used for decisions are re-measured in wave 5 on a quiet machine.
@@ -784,6 +785,8 @@ Only the block that matches `kind` (`size`, `idle` or `startup`) is present. Val
   - `startup`: run `lar serve --exit-when-ready` N times; record the `READY` ms and the wall time from spawn to exit.
   - `budgets`: compare results with `budgets.toml` (format in card I) and exit 1 with a readable table if anything is over.
   - Hold `bench/.measure.lock` (via `std::fs::File::lock`) during `idle` and `startup`, so parallel agents take turns.
+  - When `--host` is given, call `crate::remote::idle` / `crate::remote::startup` (stubs in J's `remote.rs`) instead of measuring locally. Don't edit `remote.rs` or `main.rs`.
+  - Find built binaries through `cargo metadata`'s `target_directory`, so a shared `CARGO_TARGET_DIR` works.
 - **Tests:** parsers against captured output from both operating systems; budget comparisons (under, over, ratchet with a zero baseline skipped); an end-to-end `idle --duration 5s --warmup 1s --interval 1s` against F's stub `lar`.
 - **Size:** about 500 lines.
 

@@ -33,3 +33,6 @@ state/
 
 # Footprint harness lock (parallel agents take turns measuring)
 bench/.measure.lock
+
+# Git worktrees that Claude Code agents work in
+.claude/worktrees/
