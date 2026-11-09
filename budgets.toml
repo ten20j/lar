@@ -20,7 +20,7 @@ max_growth_pct = 3
 # mock Dysons; before that, the Phase 1 card E quiet run on Jim's M1 (bench/BASELINE.md, Phase 1 section): the
 # 10-minute `cargo xtask idle --config dev/ci-config` p50 against local mocks (no TLS, so it is
 # not comparable with Phase 0's 10.0 MB, which had live TLS to ntfy.sh).
-# Linux: CI run 42475307009 (2026-11-08). x86_64-unknown-linux-gnu is what the footprint job
+# Linux: CI run 42552320358 (2026-11-08, after Phase 1 and Phase 2 landed; earlier 42475307009). x86_64-unknown-linux-gnu is what the footprint job
 # measures and gates (ubuntu-latest, default features, dev/ci-config against mock-ntfy).
 # The other Linux sizes come from the cross job (with `webpki-roots`); they are recorded but
 # not gated, and their idle memory is unmeasured (no Linux ARM host or Pi yet).
@@ -41,8 +41,8 @@ binary_bytes = 4_863_756
 idle_rss_bytes = 0
 
 [baseline."x86_64-unknown-linux-gnu"]
-binary_bytes = 5_709_448
-idle_rss_bytes = 7_659_520
+binary_bytes = 7_777_032
+idle_rss_bytes = 9_555_968
 
 [baseline."x86_64-unknown-linux-musl"]
 binary_bytes = 5_764_912

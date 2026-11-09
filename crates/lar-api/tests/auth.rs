@@ -684,6 +684,9 @@ impl tracing::Subscriber for Capture {
 async fn stored_hash_format_and_no_secret_in_logs_or_debug() {
     let log = Arc::new(Mutex::new(String::new()));
     let _guard = tracing::subscriber::set_default(Capture(log.clone()));
+    // Other tests run in parallel with no subscriber and may have cached "never" for the
+    // callsites below; recompute so this thread's subscriber sees them.
+    tracing::callsite::rebuild_interest_cache();
     let app = app();
     let secret = "S3cret-Passw0rd-xyz";
     set_password_via_api(&app, secret).await;
