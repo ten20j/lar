@@ -1107,4 +1107,10 @@ Decisions and deviations the orchestrator accepted:
 - E: `dyson_live` now takes a config directory (`LAR_DYSON_LIVE_CONFIG`) and resolves `!secret`; `lar-config` became a dev-dependency of the plugin. Startup and idle were measured on API port 18124 because the live service holds 8124. The `rumqttc` size comparison was skipped (needed network and a large build).
 - Footprint on the Mac with mocks (`bench/BASELINE.md`, Phase 2): binary 5.82 MB (+4.8 %), READY p50 12 ms, idle RSS p50 5.36 MB; `lar_mqtt` 24 KiB and `lar_plugin_dyson` 102 KiB of `.text`. The real-device measurement is wave 5 step 5.
 
-Next: wave 5 (§11), starting with the import. `ha-config-entries.json` is in place.
+**2026-11-08, wave 5 steps 1–3 done, step 4 half done:**
+- **Step 1:** `lar import dyson` wrote the live `plugins/dyson.yaml`, and `ha-config-entries.json` was deleted.
+- **Step 2:** the service runs the Phase 2 binary. Upgrading has two traps. Never `cp` over `~/.local/bin/lar`, because the next exec is SIGKILLed for an invalid code signature; `rm` it first. And macOS **Local Network** privacy blocked the service from reaching the Dysons ("No route to host") until Jim allowed `lar` and the service was restarted.
+- **Step 3:** Lar matches HA on every Dyson entity, apart from VOC readings taken at different moments. 10 minutes with Lar and HA both connected: no Lar reconnects, no HA entity unavailable, and HA followed Lar's changes.
+- **Step 4 (Evelyn, from `lar call`):** fan on and off, night mode on and off (it needs the fan on, §2.2.1), and `climate.set_hvac_mode: off` all worked.
+
+Next: step 4 for Office and from the web UI's entity page, then step 5 (idle measurement) and step 6 (automation files).
