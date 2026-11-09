@@ -26,7 +26,6 @@ impl From<rusqlite::Error> for HistoryError {
 /// `history.db`, opened on the history thread's own connection (D36).
 pub struct SqliteHistory {
     pub(crate) conn: Connection,
-    #[allow(dead_code)] // card SR reads it for the status
     pub(crate) path: PathBuf,
     pub(crate) series_cache: HashMap<SeriesKey, i64>,
 }
@@ -60,7 +59,6 @@ impl SqliteHistory {
 
     /// Get-or-create (`INSERT OR IGNORE`, then `SELECT`), cached. With `create` false, a series
     /// that doesn't exist is `None`.
-    #[allow(dead_code)] // cards SW and SR call it
     pub(crate) fn series_id(
         &mut self,
         key: &SeriesKey,
