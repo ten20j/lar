@@ -55,10 +55,9 @@ pub struct Recorder {
     started_ms: Option<i64>,
 }
 
-// TODO(orchestrator): switch to codec::Sample::parse(..).value() once CO merges.
-/// Same classification as `Sample::parse`: a finite number, or `None` for a gap.
+/// A state's number as the codec stores it, or `None` for a gap.
 fn number(s: &str) -> Option<f64> {
-    s.parse::<f64>().ok().filter(|v| v.is_finite())
+    crate::codec::Sample::parse(s).value()
 }
 
 impl Window {
