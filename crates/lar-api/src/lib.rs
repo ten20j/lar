@@ -5,6 +5,7 @@
 //! to the running program through [`hub::Hub`].
 
 pub mod auth;
+pub mod history;
 pub mod hub;
 pub mod lar_routes;
 pub mod services;
@@ -49,7 +50,8 @@ pub fn router(state: ApiState) -> Router {
     let protected = Router::new()
         .merge(states::routes())
         .merge(services::routes())
-        .merge(lar_routes::routes());
+        .merge(lar_routes::routes())
+        .merge(history::routes());
     #[cfg(feature = "ui")]
     let protected = protected.merge(ui::routes());
     let protected = protected.route_layer(axum::middleware::from_fn_with_state(

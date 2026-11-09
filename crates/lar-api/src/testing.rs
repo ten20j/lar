@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use lar_core::StateReader;
+use lar_history::HistoryReader;
 use lar_plugin_api::{ActionCall, AutomationInfo, RunRecord, State};
 use serde_json::{Map, Value};
 
@@ -59,6 +60,7 @@ struct Inner {
     run_requests: Vec<String>,
     form_saves: Vec<(String, Map<String, Value>)>,
     text_saves: Vec<(String, String)>,
+    history: Option<Arc<dyn HistoryReader>>,
 }
 
 /// A [`Hub`] with canned answers and a record of what was asked.
@@ -133,6 +135,11 @@ impl FakeHub {
         lock(&self.inner).text_scripts.insert(domain.into(), answer);
     }
 
+    /// Makes `history()` return this reader (Phase 3).
+    pub fn set_history(&self, history: Arc<dyn HistoryReader>) {
+        lock(&self.inner).history = Some(history);
+    }
+
     /// Every `call`, in order.
     pub fn calls(&self) -> Vec<ActionCall> {
         lock(&self.inner).calls.clone()
@@ -199,6 +206,10 @@ impl Hub for FakeHub {
 
     fn plugin_form(&self, domain: &str) -> Option<PluginForm> {
         lock(&self.inner).forms.get(domain).cloned()
+    }
+
+    fn history(&self) -> Option<Arc<dyn HistoryReader>> {
+        lock(&self.inner).history.clone()
     }
 
     async fn save_plugin_form(

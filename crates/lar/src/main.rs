@@ -80,6 +80,25 @@ enum Command {
         #[command(subcommand)]
         what: ImportCommand,
     },
+    /// Show an entity's recorded history from the running hub.
+    History {
+        /// The entity, for example `sensor.evelyn_temperature`.
+        entity_id: String,
+        /// How far back: `<n>m|h|d|w` ago or an RFC 3339 time; default 24h.
+        #[arg(long)]
+        since: Option<String>,
+        /// The end, an RFC 3339 time; default now.
+        #[arg(long)]
+        until: Option<String>,
+        /// Print comma-separated values instead of a table.
+        #[arg(long)]
+        csv: bool,
+        /// Print statistics of this period instead of individual readings.
+        #[arg(long, value_enum)]
+        stats: Option<StatsArg>,
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Show the running hub's plugins, automations and entity count.
     Status {
         #[command(flatten)]
@@ -122,6 +141,32 @@ impl ClientArgs {
 pub enum ImportCommand {
     /// Import Dysons from Home Assistant's config entries or a Wi-Fi sticker.
     Dyson(DysonImportArgs),
+    /// Import Home Assistant's hourly statistics into Lar's history; needs no running hub.
+    History(HistoryImportArgs),
+}
+
+/// A statistics period on the command line.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatsArg {
+    /// 5-minute windows.
+    #[value(name = "5minute")]
+    FiveMinute,
+    /// Hours.
+    #[value(name = "hour")]
+    Hour,
+}
+
+/// The arguments of `lar import history` (Phase 3 plan section 5.12).
+#[derive(Args, Clone, Debug)]
+pub struct HistoryImportArgs {
+    /// Home Assistant's `home-assistant_v2.db`.
+    #[arg(long)]
+    pub from: PathBuf,
+    /// Only this entity. Repeat for several; default every numeric entity Lar has recorded.
+    #[arg(long = "entity")]
+    pub entities: Vec<String>,
+    #[command(flatten)]
+    pub client: ClientArgs,
 }
 
 /// A temperature unit on the command line.
@@ -195,9 +240,27 @@ fn main() -> ExitCode {
             attributes,
             client,
         } => cli::states(&client, prefix.as_deref(), attributes),
+        Command::History {
+            entity_id,
+            since,
+            until,
+            csv,
+            stats,
+            client,
+        } => cli::history(
+            &client,
+            &entity_id,
+            since.as_deref(),
+            until.as_deref(),
+            csv,
+            stats,
+        ),
         Command::Import {
             what: ImportCommand::Dyson(args),
         } => import::dyson(&args),
+        Command::Import {
+            what: ImportCommand::History(args),
+        } => import::history(&args),
         Command::Status { client } => cli::status(&client),
         Command::Password { client } => cli::password(&client),
         Command::Service { action, client } => cli::service(&client, action),
@@ -210,6 +273,84 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("lar").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn history_takes_its_options() {
+        let cli = parse(&[
+            "history",
+            "sensor.a",
+            "--since",
+            "6h",
+            "--until",
+            "2026-11-08T00:00:00Z",
+            "--csv",
+            "--stats",
+            "5minute",
+            "--config",
+            "/c",
+        ])
+        .unwrap();
+        let Command::History {
+            entity_id,
+            since,
+            until,
+            csv,
+            stats,
+            client,
+        } = cli.command
+        else {
+            panic!("not history");
+        };
+        assert_eq!(entity_id, "sensor.a");
+        assert_eq!(since.as_deref(), Some("6h"));
+        assert_eq!(until.as_deref(), Some("2026-11-08T00:00:00Z"));
+        assert!(csv);
+        assert_eq!(stats, Some(StatsArg::FiveMinute));
+        assert_eq!(client.config, Some(PathBuf::from("/c")));
+        assert!(matches!(
+            parse(&["history", "sensor.a", "--stats", "hour"])
+                .unwrap()
+                .command,
+            Command::History {
+                stats: Some(StatsArg::Hour),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn stats_accepts_only_5minute_and_hour() {
+        assert!(parse(&["history", "sensor.a", "--stats", "day"]).is_err());
+        assert!(parse(&["history", "sensor.a", "--stats", "5m"]).is_err());
+        assert!(parse(&["history"]).is_err());
+    }
+
+    #[test]
+    fn import_history_needs_from_and_takes_repeated_entities() {
+        assert!(parse(&["import", "history"]).is_err());
+        let cli = parse(&[
+            "import", "history", "--from", "ha.db", "--entity", "sensor.a", "--entity", "sensor.b",
+        ])
+        .unwrap();
+        let Command::Import {
+            what: ImportCommand::History(args),
+        } = cli.command
+        else {
+            panic!("not an import history");
+        };
+        assert_eq!(args.from, PathBuf::from("ha.db"));
+        assert_eq!(args.entities, ["sensor.a", "sensor.b"]);
+    }
+
+    #[test]
+    fn help_lists_history() {
+        use clap::CommandFactory;
+        let cmd = Cli::command();
+        assert!(cmd.find_subcommand("history").is_some());
+        let import = cmd.find_subcommand("import").unwrap();
+        assert!(import.find_subcommand("history").is_some());
+        assert!(import.find_subcommand("dyson").is_some());
     }
 
     #[test]

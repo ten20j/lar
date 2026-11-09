@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use lar_plugin_api::{RunOutcome, RunRecord, StepResult};
 use serde_json::{Map, Value};
 
-use crate::{ClientArgs, ServiceAction};
+use crate::{ClientArgs, ServiceAction, StatsArg};
 
 /// Why a command stopped; the variant picks the exit code.
 #[derive(Debug)]
@@ -545,4 +545,18 @@ fn service_inner(client: &ClientArgs, action: ServiceAction) -> Result<(), Fail>
         }
     }
     Ok(())
+}
+
+/// `lar history`: an entity's recorded readings or statistics from the running hub
+/// (Phase 3 plan section 5.12). Card CL fills this in.
+#[allow(unused_variables)] // card CL
+pub fn history(
+    client: &ClientArgs,
+    entity_id: &str,
+    since: Option<&str>,
+    until: Option<&str>,
+    csv: bool,
+    stats: Option<StatsArg>,
+) -> ExitCode {
+    todo!("card CL")
 }

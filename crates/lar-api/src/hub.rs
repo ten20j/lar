@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use lar_core::StateReader;
+use lar_history::HistoryReader;
 use lar_plugin_api::{ActionCall, AutomationInfo, Health, RunRecord};
 use serde_json::Value;
 
@@ -33,6 +34,10 @@ pub trait Hub: Send + Sync + 'static {
     ) -> Result<SaveOutcome, Vec<String>>;
     /// Saves hand-edited plugin file text, then applies it to the running plugin.
     async fn save_plugin_text(&self, domain: &str, text: &str) -> Result<SaveOutcome, Vec<String>>;
+    /// The history reader, or None when history is turned off (Phase 3, D28).
+    fn history(&self) -> Option<Arc<dyn HistoryReader>> {
+        None
+    }
 }
 
 /// One plugin, for the status page.

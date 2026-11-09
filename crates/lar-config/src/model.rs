@@ -63,6 +63,9 @@ pub struct LarConfig {
     pub catch_up: Duration,
     /// Failure alerts and success reports; absent = none.
     pub monitor: Option<MonitorConfig>,
+    /// History recording and charts; absent = the defaults (Phase 3).
+    #[serde(default)]
+    pub history: crate::history::HistoryConfig,
 }
 
 /// The `monitor:` section of `lar.yaml`.

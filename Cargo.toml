@@ -30,6 +30,7 @@ lar-core = { path = "crates/lar-core" }
 lar-config = { path = "crates/lar-config" }
 lar-automation = { path = "crates/lar-automation" }
 lar-store = { path = "crates/lar-store", default-features = false }
+lar-history = { path = "crates/lar-history", default-features = false }
 lar-api = { path = "crates/lar-api" }
 lar-platform = { path = "crates/lar-platform" }
 lar-mqtt = { path = "crates/lar-mqtt" }

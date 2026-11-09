@@ -1,0 +1,36 @@
+[package]
+name = "lar-history"
+description = "Lar's history: recorder, compressed readings, statistics and charts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["sqlite"]
+# The SQLite store and the Home Assistant importer (D28).
+sqlite = ["dep:rusqlite"]
+# `FakeHistory`, for tests of the API, the UI and the command line.
+testing = []
+
+[dependencies]
+async-trait.workspace = true
+jiff.workspace = true
+lar-config.workspace = true
+lar-core.workspace = true
+lar-plugin-api.workspace = true
+rusqlite = { workspace = true, optional = true }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+lar-plugin-api = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+
+[lints]
+workspace = true

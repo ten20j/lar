@@ -814,6 +814,7 @@ dependencies = [
  "lar-automation",
  "lar-config",
  "lar-core",
+ "lar-history",
  "lar-platform",
  "lar-plugin-api",
  "lar-plugin-dyson",
@@ -843,6 +844,7 @@ dependencies = [
  "axum",
  "jiff",
  "lar-core",
+ "lar-history",
  "lar-plugin-api",
  "minijinja",
  "ring",
@@ -902,6 +904,24 @@ dependencies = [
  "tokio-util",
  "tracing",
  "webpki-roots",
+]
+
+[[package]]
+name = "lar-history"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "jiff",
+ "lar-config",
+ "lar-core",
+ "lar-plugin-api",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

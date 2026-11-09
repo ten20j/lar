@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use crate::DysonImportArgs;
+use crate::{DysonImportArgs, HistoryImportArgs};
 
 /// Runs `lar import dyson`.
 pub fn dyson(args: &DysonImportArgs) -> ExitCode {
@@ -152,4 +152,11 @@ fn run(args: &DysonImportArgs) -> Result<(), String> {
         "Run `lar check`, then restart Lar to load it (for the service: `launchctl kickstart -k gui/$(id -u)/dev.lar.hub`)."
     );
     Ok(())
+}
+
+/// Runs `lar import history` (Phase 3 plan section 10, card HI): HA's hourly statistics into
+/// `history.db`. Card HI fills this in.
+#[allow(unused_variables)] // card HI
+pub fn history(args: &HistoryImportArgs) -> ExitCode {
+    todo!("card HI")
 }

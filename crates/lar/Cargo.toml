@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "ui"]
+default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "ui", "history"]
 home_connect = ["dep:lar-plugin-home-connect"]
 lg_thinq = ["dep:lar-plugin-lg-thinq"]
 pushover = ["dep:lar-plugin-pushover"]
@@ -16,6 +16,7 @@ ntfy = ["dep:lar-plugin-ntfy"]
 dyson = ["dep:lar-plugin-dyson"]
 store-sqlite = ["lar-store/sqlite"]
 store-redb = ["lar-store/redb"]
+history = ["lar-history/sqlite"]
 ui = ["lar-api/ui"]
 webpki-roots = ["lar-core/webpki-roots"]
 mimalloc = ["dep:mimalloc"]
@@ -29,6 +30,7 @@ lar-api.workspace = true
 lar-automation.workspace = true
 lar-config.workspace = true
 lar-core.workspace = true
+lar-history.workspace = true
 lar-platform.workspace = true
 lar-plugin-api.workspace = true
 lar-plugin-dyson = { workspace = true, optional = true }
@@ -50,6 +52,7 @@ mock-cloud.workspace = true
 mock-dyson.workspace = true
 mock-ntfy.workspace = true
 lar-api = { workspace = true, features = ["testing"] }
+lar-history = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 

@@ -3,6 +3,8 @@
 
 mod controls;
 mod form;
+mod history;
+mod svg;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
