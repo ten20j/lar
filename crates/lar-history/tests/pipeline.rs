@@ -157,8 +157,8 @@ async fn two_hours_of_readings_survive_the_whole_pipeline() {
     assert!((hourly[0].1[0].mean - mean_of_fives).abs() < 1e-9);
     assert_eq!(hourly[0].1[0].start, hour07);
 
-    // A chart from the first reading on has every reading, so it is `Points`. (A 24-hour chart
-    // reaches back before the oldest raw reading, so D37 draws it from the hourly rows.)
+    // Nothing has been purged, so the raw window reaches back to any start: both a chart from the
+    // first reading on and the default 24-hour chart show every reading as a point (D37).
     let chart_for = |db: &mut SqliteHistory, id: &str, start: Timestamp| {
         db.chart(&ChartQuery {
             entity_id: id.into(),
@@ -178,8 +178,8 @@ async fn two_hours_of_readings_survive_the_whole_pipeline() {
         other => panic!("expected Points, got {other:?}"),
     }
     match chart_for(&mut db, "sensor.t", end - SignedDuration::from_hours(24)).data {
-        ChartData::Hourly { hours, .. } => assert_eq!(hours.len(), 2),
-        other => panic!("expected Hourly, got {other:?}"),
+        ChartData::Points { points, .. } => assert_eq!(points.len(), STEPS as usize),
+        other => panic!("expected Points, got {other:?}"),
     }
 
     // The switch toggled every 20 minutes: seven segments, the last one open until `end`.

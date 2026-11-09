@@ -573,7 +573,14 @@ impl SqliteHistory {
             }
             chart::timeline(&rows, q.start, q.end, q.now)
         } else {
-            match chart::pick_source(q.start, q.end, cur.info.raw_since, cur.info.has_stats) {
+            // When nothing older than the raw readings exists (no purge yet, no import), the raw
+            // window reaches back to `start`: a new install's 24 h chart shows every reading
+            // instead of hourly rows for the few hours since recording began.
+            let raw_since = match (cur.info.first, cur.info.raw_since) {
+                (Some(first), Some(raw)) if first >= raw => Some(raw.min(q.start)),
+                (_, raw) => raw,
+            };
+            match chart::pick_source(q.start, q.end, raw_since, cur.info.has_stats) {
                 Source::Hourly => {
                     let hours = self.hour_stats(
                         cur.id,
