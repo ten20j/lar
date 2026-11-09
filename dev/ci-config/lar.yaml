@@ -1,3 +1,7 @@
 time_zone: America/Los_Angeles
 api:
   listen: 127.0.0.1:8124
+
+# History needs no setting here: it is on by default, so the footprint job measures Lar with
+# `lar-history` recording into history.db next to lar.db. The job copies this directory fresh
+# for each measurement, so no history.db carries over.

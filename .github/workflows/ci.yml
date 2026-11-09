@@ -147,12 +147,19 @@ jobs:
           exit 1
       - name: Size
         run: cargo xtask size | tee -a "$GITHUB_STEP_SUMMARY"
+      # History is on by default, so these runs record into history.db. Each measurement gets a
+      # fresh copy of the config directory, so no history.db (or lar.db) carries over between them.
       - name: Idle
-        run: >
-          cargo xtask idle --config dev/ci-config --duration 60s --warmup 10s --interval 5s
-          | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          rm -rf "$RUNNER_TEMP/ci-config-idle"
+          cp -R dev/ci-config "$RUNNER_TEMP/ci-config-idle"
+          cargo xtask idle --config "$RUNNER_TEMP/ci-config-idle" --duration 60s --warmup 10s --interval 5s \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Startup
-        run: cargo xtask startup --config dev/ci-config | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          rm -rf "$RUNNER_TEMP/ci-config-startup"
+          cp -R dev/ci-config "$RUNNER_TEMP/ci-config-startup"
+          cargo xtask startup --config "$RUNNER_TEMP/ci-config-startup" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Budgets
         run: cargo xtask budgets "$RUNNER_TEMP"/results/*.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

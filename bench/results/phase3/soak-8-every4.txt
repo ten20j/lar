@@ -1,0 +1,17 @@
+series 8  interval 30s  days 7  change every 4 reading(s)
+readings written       40326
+5-minute stat rows     16128
+final file             1212416 B (1.21 MB)
+bytes per reading      30.07
+day  1 end: file 200704 B, wal 4148872 B, +200704 B
+day  2 end: file 364544 B, wal 4194304 B, +163840 B
+day  3 end: file 532480 B, wal 4194304 B, +167936 B
+day  4 end: file 720896 B, wal 4194304 B, +188416 B
+day  5 end: file 880640 B, wal 4194304 B, +159744 B
+day  6 end: file 1040384 B, wal 4194304 B, +159744 B
+day  7 end: file 1212416 B, wal 4194304 B, +172032 B
+size per day (day 1 to day 7)  168618 B
+max WAL seen           4313672 B
+WAL growth per batch   mean 2.13 pages (8755 B), max 5 pages (20160 batches)
+WAL growth per pack    mean 45.6 pages (187694 B), max 63 pages (167 packs)
+append time per batch  0.05 ms; whole run 10.4 s

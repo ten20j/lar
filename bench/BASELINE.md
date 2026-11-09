@@ -188,3 +188,47 @@ The binary grew 4.8 %, above the ratchet's 3 %, so `budgets.toml`'s `aarch64-app
 
 The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator and TLS buffers that come and go rather than by the Dyson plugin. The higher peak and CPU fit the two extra connections and their 30 s polls. The shutdown time includes sending MQTT DISCONNECT to both Dysons.
 
+
+## Phase 3: history and statistics
+
+*Measured 2026-11-08 evening on the same Mac mini, `release` profile, default features (history on), Lar's launchd service left running on 8124 (scratch config copies listen on 18124), nothing else building. **The Home Assistant VM was down**, which frees RAM and may affect comparability with the Phase 1 and 2 runs. Workload as in Phase 2: `dev/ci-config` against local `mock-ntfy`, `mock-cloud` and a two-device `mock-dyson`. Raw results and the soak output: [`results/phase3/`](results/phase3/).*
+
+### Footprint
+
+| Metric | Phase 3, history on | history off (same binary) | Phase 2 | §3 target | Verdict |
+|---|---|---|---|---|---|
+| Binary size, stripped | **6.19 MB** (6,188,864 B) | n/a | 5.82 MB | ≤ 15 MB | Under (+366 KB, +6.3 %) |
+| Idle RSS p50 / max / last (10 min) | **5.996 / 8.880 / 5.767 MB** | 9.748 / 9.978 / 9.830 MB | 5.36 / 9.85 / 5.62 MB | ≤ 20 MB | Under |
+| Physical footprint | **4.46 MB** | 3.82 MB | 3.82 MB | n/a | History adds 0.64 MB |
+| Idle CPU | 0.008 % of one core | 0.005 % | 0.007 % | < 0.5 % | Under |
+| Threads | 3 | 2 | 2 | n/a | History thread |
+| Startup to READY p50 / p95 (20 runs) | 133 / 139 ms | 133 / 145 ms | 12 / 144 ms | < 1 s | Under; identical on and off |
+| Graceful shutdown | 91 ms | 87 ms | 89 ms | n/a | |
+
+**History's own cost.** The physical footprint says history adds **0.64 MB** (target: under 1 MB). The RSS p50s do not show it: the history-off run sat flat near 9.7 MB while the history-on run dropped from 8.9 to about 5.4 MB after 100 s and stayed there. That 4 MB step is allocator and page state that comes and goes between runs (compare the 5.4 to 9.9 MB spread already seen in Phase 2 and the Phase 1 live runs), larger than any effect of history, so the RSS pair cannot resolve a sub-megabyte difference. I did not repeat the pair. Startup READY is 133 ms on and off, so history does not delay it. The 12 ms Phase 2 p50 is not reproduced even with history off; Phase 2's p95 of 144 ms suggests the figure is bimodal on this machine (about 12 ms or about 135 ms), and wall time is the same as Phase 2's (223 ms).
+
+**Code size** (`cargo bloat --profile bloat --crates`, `.text`, saved beside the size result): `lar_history` **116.8 KiB** of 4.1 MiB (2.8 %); SQLite's C code is counted under `[Unknown]` and was already linked for the store. The binary grew 366 KB: `lar_history`, history routes and the SVG renderer in `lar_api` (133.5 KiB, was 105 KiB at Phase 1), `lar_config` growth, and the larger `lar` binary crate (CLI `history`, `import history`).
+
+`budgets.toml`'s `aarch64-apple-darwin` baseline is raised to 6,188,864 B and 5,996,544 B (binary +6.3 %, RSS +11.9 %, both over the 3 % ratchet), as a visible decision in this PR. `cargo xtask budgets` passes on the new size, idle (history on) and startup results. The Linux baselines are unchanged until CI's footprint job reports (it now measures history on, in a fresh copy of `dev/ci-config` for each step).
+
+### Soak run (`cargo run --release -p lar-history --example soak`)
+
+`SqliteHistory` driven directly with simulated time: a batch every 30 s, a pack at HH:01, a purge each simulated day, 7 days, values as one-decimal random walks (fixed seed), plus a 5-minute statistics row per series per window. **L0's measured Dyson change rates are not available** (Home Assistant is down, so there is no fixture), so the change share is a worst case: a change on every 30 s reading for the 200-series run, and for the Dysons' 8 series both every reading and one change in four. Mac mini, APFS.
+
+| | 200 series, every reading | 8 series, every reading | 8 series, 1 in 4 |
+|---|---|---|---|
+| Readings written (7 days) | 4,032,000 | 161,280 | 40,326 |
+| 5-minute stat rows | 403,200 | 16,128 | 16,128 |
+| File after 7 days (WAL checkpointed) | 43.34 MB | 1.79 MB | 1.21 MB |
+| Bytes per reading, whole file | 10.75 | 11.07 | 30.07 |
+| Size per simulated day (day 1 to 7) | 6.12 MB | 241 KB | 169 KB |
+| Largest WAL file | 10.9 MB | 4.2 MB | 4.3 MB |
+| WAL growth per 30 s batch, mean / max | 8.3 / 14 pages (34 KB / 58 KB) | 2.2 / 7 pages (9 KB) | 2.1 / 5 pages (9 KB) |
+| WAL growth per pack, mean / max | 1,414 / 1,699 pages (5.8 / 7.0 MB) | 57.5 / 82 pages (237 KB) | 45.6 / 63 pages (188 KB) |
+| Append time per batch | 1.16 ms | 0.09 ms | 0.05 ms |
+
+*WAL growth is the count of valid frames (4,120 B each) a call appended, read from the WAL file; the WAL is reused after each checkpoint and `journal_size_limit` truncates it to 4 MiB, so file length alone would undercount.*
+
+**Against §2.3** (200 series, from the 7-day file). Packed raw blocks hold 4.0 B per reading (16.1 MB of payload for 4.01 M readings; 19.4 MB of pages, 4.8 B with page overhead), against the plan's ~3 B. The 5-minute rows are 53 B each (21.4 MB, the biggest table, but capped at 10 days of data, so it stops growing after day 10); hourly rows are 54 B each (1.8 MB, about 0.26 MB a day, about 95 MB a year, against the plan's ~70 MB). Once the 5-minute rows level off, 200 sensors changing on every reading grow by about 3.0 MB a day (2.8 MB raw plus 0.26 MB hourly), roughly 1.1 GB a year, about 1.8 times the plan's 600 MB raw estimate. Writes: a 30 s batch appends 8 pages, not the 2-3 estimated; a pack appends about 1,400 pages, not 600. That makes about 2,880 x 34 KB + 24 x 5.8 MB = 237 MB of WAL a day before checkpoints, about 3 times the plan's 80 MB figure and still far below the 2.3 GB a day of row-per-reading writes. The Dysons' 8 series cost 0.24 MB a day at worst (about 88 MB a year), 0.17 MB a day at one change in four, and about 9 KB of WAL per batch. The 1-in-4 file looks worse per reading (30 B) only because the 16,128 statistics rows, which don't depend on the change rate, are most of it. I have not investigated why batches and packs write more pages than estimated.
+
+**Not measured:** the real Dyson change share (L0), and WAL behaviour on a Pi's SD card. A week of live growth will be on the status page.
