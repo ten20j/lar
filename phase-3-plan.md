@@ -804,7 +804,7 @@ No Lar code, nothing restarted. Uses HA's own history, which has recorded the Dy
   - `minimal_response`: the second and later items are exactly `{"state","last_changed"}`; `no_attributes`: `attributes` is `{}`.
   - `/api/history/period` without a start: start is now − 1 day (within a second); without `filter_entity_id` → 400.
   - `start` `2026-11-08T00:00:00%2B00:00` parses; `2026-11-08T00:00:00` (no offset) → 400 with the message; end before start → 400.
-  - Statistics: `period=hour` → the fake saw `Period::Hour`; `start` and `end` come back as numbers (`1762560000000`); `period=day` → 400; a missing `statistic_id` → 400.
+  - Statistics: `period=hour` → the fake saw `Period::Hour`; `start` and `end` come back as numbers (`1794096000000`); `period=day` → 400; a missing `statistic_id` → 400.
   - Status: every field present, `growth_per_day` null when `None`.
   - Error mapping: `TooLarge` → 400, `Closed` → 503, `Corrupt` → 500, each with `{"message"}`.
   - Without a token or session → 401, as other `/api` routes.
