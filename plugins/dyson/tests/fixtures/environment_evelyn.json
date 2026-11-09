@@ -1,0 +1,11 @@
+{
+  "msg": "ENVIRONMENTAL-CURRENT-SENSOR-DATA",
+  "time": "2026-11-09T00:18:56.000Z",
+  "data": {
+    "tact": "2938",
+    "hact": "0066",
+    "pact": "0006",
+    "vact": "0002",
+    "sltm": "OFF"
+  }
+}

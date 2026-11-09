@@ -1,0 +1,30 @@
+{
+  "msg": "CURRENT-STATE",
+  "time": "2026-11-09T00:18:55.000Z",
+  "mode-reason": "LAPP",
+  "state-reason": "MODE",
+  "dial": "OFF",
+  "rssi": "-35",
+  "product-state": {
+    "fmod": "OFF",
+    "fnst": "OFF",
+    "fnsp": "0003",
+    "qtar": "0003",
+    "oson": "OFF",
+    "rhtm": "ON",
+    "filf": "0000",
+    "ercd": "NONE",
+    "nmod": "OFF",
+    "wacd": "FLTR",
+    "hmod": "HEAT",
+    "hmax": "2924",
+    "hsta": "OFF",
+    "ffoc": "ON",
+    "tilt": "OK"
+  },
+  "scheduler": {
+    "srsc": "6ae8",
+    "dstv": "0001",
+    "tzid": "0001"
+  }
+}

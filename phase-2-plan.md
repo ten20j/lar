@@ -156,9 +156,9 @@ Sources, read for protocol facts only (no code copied): **libdyson** (Apache-2.0
 
 ### 2.4 To check live in wave 0 (L0)
 
-1. Does each 455 accept MQTT 3.1? And 3.1.1? (`lar-mqtt` speaks both; this sets the default.)
-2. Does a 455 accept a **second connection** while HA's is open? Does a new connection kick HA's?
-3. Real `CURRENT-STATE`, `STATE-CHANGE` and environment payloads from Jim's devices, saved as test fixtures.
+1. Does each 455 accept MQTT 3.1? And 3.1.1? (`lar-mqtt` speaks both; this sets the default.) **Both work on both devices (2026-11-08, L0.3)**, so the default stays 3.1, as HA uses.
+2. Does a 455 accept a **second connection** while HA's is open? Does a new connection kick HA's? **Yes, and no (2026-11-08):** each Dyson took a subscriber and a publisher at once next to HA's connection. One subscription per device stayed open 5.5 minutes, and HA's own 30 s environment polls kept arriving the whole time (11 per device). None of HA's Dyson entities went `unavailable` in 22 samples, and `climate.evelyn` updated in HA at the end. The device answers every subscriber, so Lar also sees HA's polls, and HA sees Lar's. §14's single-connection fallback isn't needed.
+3. Real `CURRENT-STATE`, `STATE-CHANGE` and environment payloads from Jim's devices, saved as test fixtures. **Saved 2026-11-08** in `plugins/dyson/tests/fixtures/` (serials replaced): a `CURRENT-STATE` and an environment message for each device. No `STATE-CHANGE` was captured, because nothing was toggled. The real payloads carry extra fields Lar ignores (`fnst`, `dial`, `rssi`, `scheduler`), and their `time` has milliseconds (`.000Z`). Office's `tact` and `hact` are `OFF`, because its continuous monitoring is off. DM's fixture test passes on them.
 4. Do HA's `dyson_local` entries have hosts? **Yes (2026-11-08):** Evelyn `F3H-US-NHA4314A` at 192.168.68.56 and Office `F3H-US-NEA2442A` at 192.168.68.57, both type `455`, both answering on TCP 1883. HA also has a MyDyson cloud-account entry, which the import skips. The entries were copied through the File editor add-on (inside the add-on the config is at `/homeassistant`, and `ignore_pattern` doesn't block reading `.storage`) to `~/Library/Application Support/Lar/ha-config-entries.json` (0600, local entries only).
 5. HA's Wakeup and Bedtime YAML (§2.1). **Done 2026-11-08:** recorded in §2.1; ids are `climate.evelyn` and `climate.office`.
 
@@ -1046,7 +1046,7 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 
 - [x] Every agent wave (0–4) merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS, with no change to `deny.toml` (2026-11-08: 710 passed, 6 ignored).
 - [ ] G's ten scenarios and E's end-to-end test pass (done locally); CI is green (not pushed yet).
-- [ ] L0's answers are recorded in §2.4.
+- [x] L0's answers are recorded in §2.4.
 - [ ] Both Dysons are connected in Lar, and their states match HA's (§11 step 3).
 - [ ] Both are controlled once from the web UI and once from `lar call` (§11 step 4).
 - [ ] **Wakeup turned both heaters off once on Lar, with HA's Wakeup off.** The trace is in the UI, and the push arrived.
@@ -1093,7 +1093,7 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 **2026-11-08: waves 0–4 merged on `main`** (F0, MQ1, DM, U, MQ2, MD, IM, CS, G, IC, DC, E; Sonnet agents in worktrees, at most 3 at once). Whole workspace: fmt, clippy `-D warnings`, `cargo deny check` clean; `cargo test --workspace --all-features --no-fail-fast` 710 passed, 6 ignored.
 
 Decisions and deviations the orchestrator accepted:
-- **L0.1 ran on 2026-11-08** (§2.1): the ids are `climate.evelyn` / `climate.office`, and §5.8, both `wakeup.yaml` copies, both `dyson.yaml` files and the tests were patched. L0.2–L0.4 had not run yet: the MQTT default stays 3.1; no fixtures in `plugins/dyson/tests/fixtures/` yet (DM's fixture test passes when the directory is missing). L0.1–L0.4 must run before wave 5, and §5.8 / `dev/{live,ci}-config/automations/wakeup.yaml` patched if HA's names differ.
+- **L0 ran on 2026-11-08** (§2.1, §2.4): the ids are `climate.evelyn` / `climate.office`, and §5.8, both `wakeup.yaml` copies, both `dyson.yaml` files and the tests were patched. HA's entries give hosts 192.168.68.56 (Evelyn) and .57 (Office). MQTT 3.1 and 3.1.1 both work, a second connection coexists with HA's, and real payloads are fixtures now.
 - F0: `--host` is one repeated flag for both import forms; "exactly one `--host` with `--wifi-ssid`" is checked at runtime by IC.
 - DM: `render` has no host parameter, so DC adds the `host` attribute on `binary_sensor.<p>_connected` after rendering. An unsupported action's error is `<entity id>: <role label> does not support <action>`.
 - IM's duplicated serial/product-type helpers were folded into `config.rs` (`pub(crate)`).
@@ -1101,4 +1101,4 @@ Decisions and deviations the orchestrator accepted:
 - E: `dyson_live` now takes a config directory (`LAR_DYSON_LIVE_CONFIG`) and resolves `!secret`; `lar-config` became a dev-dependency of the plugin. Startup and idle were measured on API port 18124 because the live service holds 8124. The `rumqttc` size comparison was skipped (needed network and a large build).
 - Footprint on the Mac with mocks (`bench/BASELINE.md`, Phase 2): binary 5.82 MB (+4.8 %), READY p50 12 ms, idle RSS p50 5.36 MB; `lar_mqtt` 24 KiB and `lar_plugin_dyson` 102 KiB of `.text`. The real-device measurement is wave 5 step 5.
 
-Next: L0 with Jim, then wave 5 (§11).
+Next: wave 5 (§11), starting with the import. `ha-config-entries.json` is in place.

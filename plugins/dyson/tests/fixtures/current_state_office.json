@@ -1,0 +1,30 @@
+{
+  "msg": "CURRENT-STATE",
+  "time": "2026-11-09T00:19:08.000Z",
+  "mode-reason": "PRC",
+  "state-reason": "MODE",
+  "dial": "OFF",
+  "rssi": "-65",
+  "product-state": {
+    "fmod": "OFF",
+    "fnst": "OFF",
+    "fnsp": "0005",
+    "qtar": "0001",
+    "oson": "OFF",
+    "rhtm": "OFF",
+    "filf": "3551",
+    "ercd": "NONE",
+    "nmod": "OFF",
+    "wacd": "NONE",
+    "hmod": "HEAT",
+    "hmax": "2952",
+    "hsta": "OFF",
+    "ffoc": "ON",
+    "tilt": "OK"
+  },
+  "scheduler": {
+    "srsc": "bcac",
+    "dstv": "0001",
+    "tzid": "0001"
+  }
+}
