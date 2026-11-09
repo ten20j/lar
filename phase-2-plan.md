@@ -143,6 +143,12 @@ Sources, read for protocol facts only (no code copied): **libdyson** (Apache-2.0
 - **HA's config entry** (`.storage/core.config_entries`, domain `dyson_local`): `data` has `serial`, `credential`, `device_type`, `name` and `host`. `host` may be empty, and HA then finds the device by zeroconf (`_dyson_mqtt._tcp.local.`). Cloud-account entries have `auth` and `region` instead.
 - **Wi-Fi sticker:** the SSID is `DYSON-<serial>-<type>`, and the credential is base64 of SHA-512 of the Wi-Fi password. libdyson's test vector: SSID `DYSON-SZ1-AU-MMZ2666D-455A` with password `sgrjjnsk01` gives serial `SZ1-AU-MMZ2666D`, type `455`, and credential `sJKBwMhAGU9nAfdiHh4cXXCAm2E+YYPXGU6xp1NFcxX86f7NcRzs75QwCreZKt1SF1dQ9JoCrgj1bSsduaDcZA==`.
 
+### 2.2.1 Found on the real devices (wave 5, 2026-11-08)
+
+- **A 455 ignores night mode while it is off.** `STATE-SET {"nmod":"ON"}` with `fmod OFF` is acknowledged (PUBACK) but changes nothing, and the next `CURRENT-STATE` still says `nmod OFF`. With the fan on, the same command works within a second. Bedtime turns the fan on before night mode, so `bedtime_heaters.yaml` must keep that order and confirm with a `wait_template` that `switch.evelyn_night_mode` is `on`. Per D19, `switch.turn_on` reports success at the PUBACK, so only the state shows the miss. (Not yet decided: `command` could add `fmod FAN` to night-mode commands when the device is off, or fail clearly.)
+- **A 455 takes at most three MQTT clients.** With HA, Lar and one probe subscriber connected, a fourth connection got CONNACK 3 ("server unavailable"). HA plus Lar fit, with one slot left over, so any extra probe while both run must use at most one connection.
+- `climate.set_hvac_mode: off` (Wakeup's command) turned Evelyn off within a second, seen by both Lar and HA.
+
 ### 2.3 Phase 1 facts that shape this plan
 
 - D1's entity routing lets `dyson` declare `switch.turn_on` next to `home_connect`.
