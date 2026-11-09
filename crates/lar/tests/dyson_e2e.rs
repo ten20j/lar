@@ -178,6 +178,43 @@ impl Api {
     }
 }
 
+/// Points each device of a `plugins/dyson.yaml` at a mock: in file order, its `serial:` line
+/// becomes the mock's serial and its `host:` line becomes 127.0.0.1 plus the mock's port.
+/// Works on the placeholder file and on the real imported one alike.
+fn point_devices(text: &str, mocks: &[(&str, u16)]) -> String {
+    let mut device = None::<usize>;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indent = &line[..line.len() - trimmed.len()];
+        if trimmed.starts_with("- name:") {
+            device = Some(device.map_or(0, |d| d + 1));
+        }
+        let field_indent = if trimmed.starts_with("- ") {
+            format!("{indent}  ")
+        } else {
+            indent.to_owned()
+        };
+        match device {
+            Some(d) if trimmed.starts_with("serial:") => {
+                out.push_str(&format!("{indent}serial: \"{}\"\n", mocks[d].0));
+            }
+            Some(d) if trimmed.starts_with("host:") => {
+                out.push_str(&format!(
+                    "{indent}host: \"127.0.0.1\"\n{field_indent}port: {}\n",
+                    mocks[d].1
+                ));
+            }
+            _ => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    assert_eq!(device, Some(mocks.len() - 1), "{text}");
+    out
+}
+
 fn wait_until(what: &str, secs: u64, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(secs);
     while !ready() {
@@ -281,13 +318,12 @@ fn wakeup_and_dyson_entities_through_the_real_binary() {
         t.replace("https://ntfy.sh", &ntfy.url())
     });
     edit("plugins/dyson.yaml", &|t| {
-        t.replace(
-            "host: \"192.0.2.10\"",
-            &format!("host: \"127.0.0.1\"\n    port: {}", evelyn.addr.port()),
-        )
-        .replace(
-            "host: \"192.0.2.11\"",
-            &format!("host: \"127.0.0.1\"\n    port: {}", office.addr.port()),
+        point_devices(
+            &t,
+            &[
+                (EVELYN_SERIAL, evelyn.addr.port()),
+                (OFFICE_SERIAL, office.addr.port()),
+            ],
         )
     });
     edit("automations/wakeup.yaml", &|t| {

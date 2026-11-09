@@ -56,21 +56,53 @@ fn fake_secrets(client_id: &str, secret_byte: &str, topic: &str) -> String {
     )
 }
 
-/// Points the copied `plugins/dyson.yaml` at two loopback ports instead of the documentation addresses.
+/// Points the copied `plugins/dyson.yaml` at two loopback mocks instead of the real Dysons.
 fn point_dyson_at(dir: &Path, evelyn_port: u16, office_port: u16) {
     let path = dir.join("plugins/dyson.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
-    let text = text
-        .replace(
-            "host: \"192.0.2.10\"",
-            &format!("host: \"127.0.0.1\"\n    port: {evelyn_port}"),
-        )
-        .replace(
-            "host: \"192.0.2.11\"",
-            &format!("host: \"127.0.0.1\"\n    port: {office_port}"),
-        );
-    assert!(!text.contains("192.0.2."), "{text}");
+    let text = point_devices(
+        &text,
+        &[(EVELYN_SERIAL, evelyn_port), (OFFICE_SERIAL, office_port)],
+    );
+    assert!(!text.contains("192."), "{text}");
     write(&path, &text);
+}
+
+/// Points each device of a `plugins/dyson.yaml` at a mock: in file order, its `serial:` line
+/// becomes the mock's serial and its `host:` line becomes 127.0.0.1 plus the mock's port.
+/// Works on the placeholder file and on the real imported one alike.
+fn point_devices(text: &str, mocks: &[(&str, u16)]) -> String {
+    let mut device = None::<usize>;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indent = &line[..line.len() - trimmed.len()];
+        if trimmed.starts_with("- name:") {
+            device = Some(device.map_or(0, |d| d + 1));
+        }
+        let field_indent = if trimmed.starts_with("- ") {
+            format!("{indent}  ")
+        } else {
+            indent.to_owned()
+        };
+        match device {
+            Some(d) if trimmed.starts_with("serial:") => {
+                out.push_str(&format!("{indent}serial: \"{}\"\n", mocks[d].0));
+            }
+            Some(d) if trimmed.starts_with("host:") => {
+                out.push_str(&format!(
+                    "{indent}host: \"127.0.0.1\"\n{field_indent}port: {}\n",
+                    mocks[d].1
+                ));
+            }
+            _ => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    assert_eq!(device, Some(mocks.len() - 1), "{text}");
+    out
 }
 
 /// A temp copy of `dev/live-config`.

@@ -1,15 +1,14 @@
-# The two Dyson 455 heaters (Phase 2). The credentials are in secrets.yaml.
-# The serials and hosts are placeholders until go-live (documentation addresses, RFC 5737):
-# `lar import dyson` fills in the real ones.
+# Imported by `lar import dyson` from Home Assistant (dyson_local) on 2026-11-08.
+# Lar's web UI edits this file as text. The credentials are in secrets.yaml.
 temperature_unit: fahrenheit
 devices:
   - name: "Evelyn"
-    serial: "AB1-US-ABC1234A"
+    serial: "F3H-US-NHA4314A"
     credential: !secret dyson_evelyn_credential
     product_type: "455"
-    host: "192.0.2.10"
+    host: "192.168.68.56"
   - name: "Office"
-    serial: "CD2-US-DEF5678B"
+    serial: "F3H-US-NEA2442A"
     credential: !secret dyson_office_credential
     product_type: "455"
-    host: "192.0.2.11"
+    host: "192.168.68.57"
