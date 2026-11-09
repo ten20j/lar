@@ -310,7 +310,7 @@ fn live_midnight_tasks_through_the_real_binary() {
     };
     edit("lar.yaml", &|t| {
         t.replace("127.0.0.1:8124", &format!("127.0.0.1:{port}"))
-            .replace("2026-11-15", "2099-12-31")
+            .replace("2026-11-16", "2099-12-31")
     });
     edit("plugins/ntfy.yaml", &|t| {
         t.replace("https://ntfy.sh", &ntfy.url())
