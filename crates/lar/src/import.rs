@@ -155,8 +155,140 @@ fn run(args: &DysonImportArgs) -> Result<(), String> {
 }
 
 /// Runs `lar import history` (Phase 3 plan section 10, card HI): HA's hourly statistics into
-/// `history.db`. Card HI fills this in.
-#[allow(unused_variables)] // card HI
+/// `history.db`.
 pub fn history(args: &HistoryImportArgs) -> ExitCode {
-    todo!("card HI")
+    match history_run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(feature = "history"))]
+fn history_run(_args: &HistoryImportArgs) -> Result<(), String> {
+    Err("this build of lar was compiled without history".into())
+}
+
+#[cfg(feature = "history")]
+fn history_run(args: &HistoryImportArgs) -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    use lar_history::sqlite::SqliteHistory;
+    use lar_history::{HistoryStore, SeriesKey, SeriesKind, ha_import};
+
+    // Rows go in this many at a time, so each transaction stays short while Lar runs.
+    const CHUNK: usize = 5_000;
+
+    let dir = args
+        .client
+        .config_dir()
+        .ok_or("no config directory: pass --config <dir> or set LAR_CONFIG")?;
+    let config = lar_config::load(&dir).map_err(|e| e.to_string())?;
+    let tz = match &config.lar.time_zone {
+        Some(name) => {
+            jiff::tz::TimeZone::get(name).map_err(|e| format!("unknown time_zone `{name}`: {e}"))?
+        }
+        None => jiff::tz::TimeZone::system(),
+    };
+    let db_path = if config.lar.history.path.is_relative() {
+        dir.join(&config.lar.history.path)
+    } else {
+        config.lar.history.path.clone()
+    };
+
+    let ha = ha_import::open(&args.from).map_err(|e| format!("{}: {e}", args.from.display()))?;
+    let mut store =
+        SqliteHistory::open(&db_path).map_err(|e| format!("opening {}: {e}", db_path.display()))?;
+    match ha.schema_version().map_err(|e| e.to_string())? {
+        Some(v) => println!("Home Assistant database schema version: {v}"),
+        None => println!("Home Assistant database schema version: unknown"),
+    }
+    println!(
+        "Safe while Lar runs. A file copied while Home Assistant was running may miss its newest minutes."
+    );
+
+    let ha_stats: BTreeMap<String, ha_import::HaStatistic> = ha
+        .statistics()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|s| (s.statistic_id.clone(), s))
+        .collect();
+
+    // Lar's units per entity, for the mismatch note.
+    let lar_series = store.numeric_series().map_err(|e| e.to_string())?;
+    let mut lar_units: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for k in &lar_series {
+        lar_units
+            .entry(k.entity_id.as_str())
+            .or_default()
+            .push(k.unit.as_str());
+    }
+    let entities: Vec<String> = if args.entities.is_empty() {
+        lar_units.keys().map(|s| (*s).to_string()).collect()
+    } else {
+        args.entities.clone()
+    };
+
+    let local = |ts: jiff::Timestamp| {
+        ts.to_zoned(tz.clone())
+            .strftime("%Y-%m-%d %H:%M")
+            .to_string()
+    };
+    let mut missing = Vec::new();
+    let mut total = 0;
+    for entity in &entities {
+        let Some(stat) = ha_stats.get(entity) else {
+            if !missing.contains(&entity.as_str()) {
+                missing.push(entity.as_str());
+            }
+            continue;
+        };
+        let rows = ha.hourly(entity).map_err(|e| e.to_string())?;
+        let key = SeriesKey {
+            entity_id: entity.clone(),
+            kind: SeriesKind::Numeric,
+            unit: stat.unit.clone(),
+        };
+        let (mut imported, mut skipped) = (0, 0);
+        for chunk in rows.chunks(CHUNK) {
+            let r = store
+                .import_hourly(&key, chunk)
+                .map_err(|e| format!("{entity}: {e}"))?;
+            imported += r.imported;
+            skipped += r.skipped;
+        }
+        total += imported;
+        let shown_unit = if stat.unit.is_empty() {
+            "no unit"
+        } else {
+            &stat.unit
+        };
+        println!("{entity} ({shown_unit}): {imported} hours imported");
+        if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
+            println!("  from {} to {}", local(first.start), local(last.start));
+        }
+        if skipped > 0 {
+            println!("  {skipped} hours skipped: Lar already has them");
+        }
+        if let Some(units) = lar_units.get(entity.as_str())
+            && !units.contains(&stat.unit.as_str())
+        {
+            let ours: Vec<String> = units.iter().map(|u| format!("\"{u}\"")).collect();
+            println!(
+                "  note: Lar records this in {}, Home Assistant in \"{}\"; the import went into its own series (D33)",
+                ours.join(", "),
+                stat.unit
+            );
+        }
+    }
+    if !missing.is_empty() {
+        println!(
+            "Home Assistant has no statistics for: {}",
+            missing.join(", ")
+        );
+    }
+    println!("Imported {total} hours in all.");
+    Ok(())
 }

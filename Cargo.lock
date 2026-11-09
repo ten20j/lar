@@ -828,6 +828,7 @@ dependencies = [
  "mock-dyson",
  "mock-ntfy",
  "reqwest",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",
