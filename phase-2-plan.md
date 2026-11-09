@@ -159,7 +159,7 @@ Sources, read for protocol facts only (no code copied): **libdyson** (Apache-2.0
 1. Does each 455 accept MQTT 3.1? And 3.1.1? (`lar-mqtt` speaks both; this sets the default.)
 2. Does a 455 accept a **second connection** while HA's is open? Does a new connection kick HA's?
 3. Real `CURRENT-STATE`, `STATE-CHANGE` and environment payloads from Jim's devices, saved as test fixtures.
-4. Do HA's `dyson_local` entries have hosts?
+4. Do HA's `dyson_local` entries have hosts? **Yes (2026-11-08):** Evelyn `F3H-US-NHA4314A` at 192.168.68.56 and Office `F3H-US-NEA2442A` at 192.168.68.57, both type `455`, both answering on TCP 1883. HA also has a MyDyson cloud-account entry, which the import skips. The entries were copied through the File editor add-on (inside the add-on the config is at `/homeassistant`, and `ignore_pattern` doesn't block reading `.storage`) to `~/Library/Application Support/Lar/ha-config-entries.json` (0600, local entries only).
 5. HA's Wakeup and Bedtime YAML (§2.1). **Done 2026-11-08:** recorded in §2.1; ids are `climate.evelyn` and `climate.office`.
 
 ---
