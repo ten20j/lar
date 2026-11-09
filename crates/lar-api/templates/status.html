@@ -1,5 +1,20 @@
 {% extends "base.html" %}
-{% block title %}status{% endblock %}
+{% block title %}status{% if history %}
+<h2>History</h2>
+{% if history.error %}
+<p class="bad" role="alert">{{ history.error }}</p>
+{% else %}
+<table>
+<tr><th>File</th><td><code>{{ history.path }}</code></td></tr>
+<tr><th>Size</th><td>{{ history.size }}</td></tr>
+<tr><th>Growth per day</th><td>{{ history.growth }}</td></tr>
+<tr><th>Series</th><td>{{ history.series }}</td></tr>
+<tr><th>Write errors</th><td{% if history.write_errors %} class="bad"{% endif %}>{{ history.write_errors }}</td></tr>
+<tr><th>Newest gaps</th><td>{% for g in history.gaps %}{{ g }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}
 {% block body %}
 <h1>Status</h1>
 <h2>Plugins</h2>
@@ -38,4 +53,19 @@
 <tr><td colspan="3" class="muted">No entities.</td></tr>
 {% endfor %}
 </table>
+{% if history %}
+<h2>History</h2>
+{% if history.error %}
+<p class="bad" role="alert">{{ history.error }}</p>
+{% else %}
+<table>
+<tr><th>File</th><td><code>{{ history.path }}</code></td></tr>
+<tr><th>Size</th><td>{{ history.size }}</td></tr>
+<tr><th>Growth per day</th><td>{{ history.growth }}</td></tr>
+<tr><th>Series</th><td>{{ history.series }}</td></tr>
+<tr><th>Write errors</th><td{% if history.write_errors %} class="bad"{% endif %}>{{ history.write_errors }}</td></tr>
+<tr><th>Newest gaps</th><td>{% for g in history.gaps %}{{ g }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+</table>
+{% endif %}
+{% endif %}
 {% endblock %}
