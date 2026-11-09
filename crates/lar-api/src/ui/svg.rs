@@ -50,8 +50,6 @@ const SVG_OPEN: &str = "<svg class=\"chart\" viewBox=\"0 0 800 240\" role=\"img\
                         aria-label=\"History chart\" xmlns=\"http://www.w3.org/2000/svg\">";
 
 /// A complete `<svg>` element; every string from the data is XML-escaped.
-// Used by the UI card (ui/history.rs).
-#[allow(dead_code)]
 pub fn render(data: &ChartData, view: &ChartView) -> String {
     let mut out = String::with_capacity(4096);
     out.push_str(SVG_OPEN);
@@ -78,8 +76,6 @@ pub fn render(data: &ChartData, view: &ChartView) -> String {
 }
 
 /// "12.3 MB" style sizes for the status page (decimal units, one decimal from kB up).
-// Used by the UI card (ui/history.rs).
-#[allow(dead_code)]
 pub fn human_bytes(n: u64) -> String {
     if n < 1000 {
         return format!("{n} B");

@@ -311,11 +311,20 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
             })
         })
         .collect();
+    let history = match state.hub.history() {
+        Some(h) => Some(history::status_json(h.as_ref(), &jiff::tz::TimeZone::system()).await),
+        None => None,
+    };
     page(
         "status.html",
         StatusCode::OK,
         &session,
-        json!({ "plugins": plugins, "automations": automations, "entities": entities }),
+        json!({
+            "plugins": plugins,
+            "automations": automations,
+            "entities": entities,
+            "history": history,
+        }),
     )
 }
 
@@ -749,10 +758,11 @@ async fn connect_status(
 
 // ---- entities ----
 
-fn entity_page(
+async fn entity_page(
     state: &ApiState,
     session: &Session,
     entity_id: &str,
+    hist: &history::Params,
     status: StatusCode,
     done: Option<String>,
     error: Option<String>,
@@ -774,11 +784,30 @@ fn entity_page(
         .iter()
         .map(|(k, v)| json!({ "name": k, "value": v.to_string() }))
         .collect();
+    let history = match state.hub.history() {
+        Some(h) => {
+            let base = format!("/ui/entities/{}", percent_encode(entity_id));
+            let tz = jiff::tz::TimeZone::system();
+            Some(
+                history::section(
+                    h.as_ref(),
+                    entity_id,
+                    hist,
+                    jiff::Timestamp::now(),
+                    &tz,
+                    &base,
+                )
+                .await,
+            )
+        }
+        None => None,
+    };
     page(
         "entity.html",
         status,
         session,
         json!({
+            "history": history,
             "e": {
                 "id": st.entity_id.as_str(),
                 "state": st.state,
@@ -811,14 +840,20 @@ async fn entity(
     Path(entity_id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    let hist = match history::parse_params(&query) {
+        Ok(p) => p,
+        Err(e) => return error_page(&session, StatusCode::BAD_REQUEST, &e),
+    };
     entity_page(
         &state,
         &session,
         &entity_id,
+        &hist,
         StatusCode::OK,
         query.get("done").cloned(),
         None,
     )
+    .await
 }
 
 async fn entity_call(
@@ -836,11 +871,13 @@ async fn entity_call(
     let actions = entity_owner(&state, &entity_id)
         .map(|p| p.actions)
         .unwrap_or_default();
+    let plain = history::Params::default();
     let bad = |text: String| {
         entity_page(
             &state,
             &session,
             &entity_id,
+            &plain,
             StatusCode::BAD_REQUEST,
             None,
             Some(text),
@@ -851,7 +888,7 @@ async fn entity_call(
         .into_iter()
         .find(|c| c.action == action)
     else {
-        return bad(format!("This entity has no control for \"{action}\"."));
+        return bad(format!("This entity has no control for \"{action}\".")).await;
     };
     let data = match controls::parse_submission(
         &control,
@@ -859,7 +896,7 @@ async fn entity_call(
         form.get("data").map(String::as_str),
     ) {
         Ok(d) => d,
-        Err(e) => return bad(e),
+        Err(e) => return bad(e).await,
     };
     // A control exists only for `domain.name` actions, so the split cannot fail.
     let (domain, name) = action.split_once('.').unwrap_or((action, ""));
@@ -876,13 +913,17 @@ async fn entity_call(
             percent_encode(action)
         ))
         .into_response(),
-        Err(e) => entity_page(
-            &state,
-            &session,
-            &entity_id,
-            hub_error_status(&e),
-            None,
-            Some(e.to_string()),
-        ),
+        Err(e) => {
+            entity_page(
+                &state,
+                &session,
+                &entity_id,
+                &history::Params::default(),
+                hub_error_status(&e),
+                None,
+                Some(e.to_string()),
+            )
+            .await
+        }
     }
 }

@@ -19,3 +19,24 @@ tr.bad td, .step.bad { background: #fde8ea; }
 .errors { background: #fde8ea; padding: .5rem .8rem; }
 details { margin: .6rem 0; }
 .code { font-size: 2rem; font-family: ui-monospace, monospace; letter-spacing: .1em; }
+.ranges a { margin-right: .6rem; }
+.ranges a[aria-current=page] { font-weight: 700; text-decoration: none; color: inherit; }
+.chart { width: 100%; height: auto; }
+.chart .grid { stroke: #e4e4e4; stroke-width: 1; }
+.chart .axis { fill: #666; font-size: 11px; }
+.chart .line { fill: none; stroke: #1f6feb; stroke-width: 1.5; }
+.chart .pt { fill: #1f6feb; }
+.chart .bk { fill: #1f6feb; fill-opacity: .35; }
+.chart .band { fill: #1f6feb; fill-opacity: .18; stroke: none; }
+.chart .hit { fill: transparent; }
+.chart .legend { fill: #333; font-size: 11px; }
+.chart .muted { fill: #666; text-anchor: middle; }
+.chart .sw { stroke: none; }
+.chart .s0, .sw.s0 { fill: #1f6feb; }
+.chart .s1, .sw.s1 { fill: #e8710a; }
+.chart .s2, .sw.s2 { fill: #1b8a3a; }
+.chart .s3, .sw.s3 { fill: #8e44ad; }
+.chart .s4, .sw.s4 { fill: #c0392b; }
+.chart .s5, .sw.s5 { fill: #16a2b8; }
+.chart .s6, .sw.s6 { fill: #b8860b; }
+.chart .s7, .sw.s7 { fill: #6c757d; }

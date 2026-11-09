@@ -10,6 +10,29 @@
 <tr><th>Last updated</th><td><time datetime="{{ e.updated_utc }}">{{ e.updated }}</time></td></tr>
 <tr><th>Plugin</th><td>{% if e.owner %}<a href="/ui/plugins/{{ e.owner|urlencode }}">{{ e.owner }}</a>{% else %}<span class="muted">none</span>{% endif %}</td></tr>
 </table>
+{% if history %}
+<h2>History</h2>
+<p class="ranges">
+{% for r in history.ranges %}<a href="{{ r.href }}"{% if r.current %} aria-current="page"{% endif %}>{{ r.label }}</a> {% endfor %}
+{% if history.earlier %}<a href="{{ history.earlier }}">Earlier</a> {% endif %}
+{% if history.later %}<a href="{{ history.later }}">Later</a>{% endif %}
+</p>
+{% if history.error %}
+<p class="bad" role="alert">{{ history.error }}</p>
+{% else %}
+{{ history.svg|safe }}
+{% if history.note %}<p class="muted">{{ history.note }}</p>{% endif %}
+<table>
+<tr><th>Time</th><th>Value</th><th></th></tr>
+{% for r in history.rows %}
+<tr><td><time datetime="{{ r.time_utc }}">{{ r.time }}</time></td><td>{{ r.value }}</td><td>{{ r.detail }}</td></tr>
+{% else %}
+<tr><td colspan="3" class="muted">No readings in this range.</td></tr>
+{% endfor %}
+</table>
+<p>{% if history.newer %}<a href="{{ history.newer }}">Newer</a> {% endif %}{% if history.older %}<a href="{{ history.older }}">Older</a>{% endif %}</p>
+{% endif %}
+{% endif %}
 <h2>Attributes</h2>
 <table>
 <tr><th>Name</th><th>Value</th></tr>
