@@ -33,6 +33,8 @@ pub struct LarHubDeps {
     pub runner: Arc<Runner>,
     /// The config directory, where plugin files are saved.
     pub config_dir: PathBuf,
+    /// The history reader, or None when history is off.
+    pub history: Option<Arc<dyn lar_history::HistoryReader>>,
 }
 
 /// The `Hub` of the real program.
@@ -296,6 +298,10 @@ fn plan_form(
 
 #[async_trait]
 impl Hub for LarHub {
+    fn history(&self) -> Option<Arc<dyn lar_history::HistoryReader>> {
+        self.deps.history.clone()
+    }
+
     fn states(&self) -> Arc<dyn StateReader> {
         Arc::clone(&self.deps.states)
     }
@@ -538,6 +544,7 @@ mod tests {
             registry,
             runner,
             config_dir: dir.path().to_path_buf(),
+            history: None,
         });
         Rig { hub, dir, cloud }
     }
