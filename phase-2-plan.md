@@ -24,8 +24,8 @@ Numbering continues from the Phase 1 plan's D1–D14, so the main plan can cite 
 
 | # | Decision | Why |
 |---|---|---|
-| D15 | **Lar gets its own small MQTT client, `lar-mqtt`, instead of `rumqttc`.** It speaks MQTT 3.1 and 3.1.1, QoS 0 and 1, plain TCP. | libdyson, the library behind HA's Dyson integration and proven on Jim's 455s, connects with **MQTT 3.1** (`MQIsdp`, level 3). `rumqttc` 0.25 speaks only 3.1.1 and 5. The Dyson needs a tiny subset of MQTT (connect, subscribe, publish, ping), which costs a few hundred lines and no new crates. `rumqttc` would add `flume`, `log`, `fixedbitset` and `tokio-stream`. TLS for LG's AWS IoT (Phase 4) and broker features for Mosquitto (Phase 5) can be added to `lar-mqtt` later; `tokio-rustls` is already in the tree through `reqwest`. |
-| D16 | **One persistent connection per Dyson.** 60 s MQTT keep-alive, an environment poll every 30 s (as HA does), a silence watchdog (no Dyson message for 3 poll intervals, at least 90 s, means reconnect), and reconnects backing off from 1 s, doubling to 60 s, with ±20 % jitter. An action aimed at a disconnected Dyson wakes the loop and waits up to 10 s for it to connect (**connect on demand**). | Live temperatures are needed in Phase 4 (the shade automation). Connect on demand means a connection that dropped overnight doesn't wait out its backoff at 06:45. |
+| D15 | **Lar gets its own small MQTT client, `lar-mqtt`, instead of `rumqttc`.** It speaks MQTT 3.1 and 3.1.1, QoS 0 and 1, plain TCP. | libdyson, the library behind HA's Dyson integration and proven on Jim's 455s, connects with **MQTT 3.1** (`MQIsdp`, level 3). `rumqttc` 0.25 speaks only 3.1.1 and 5. The Dyson needs a tiny subset of MQTT (connect, subscribe, publish, ping), which costs a few hundred lines and no new crates. `rumqttc` would add `flume`, `log`, `fixedbitset` and `tokio-stream`. TLS for LG's AWS IoT (Phase 5) and broker features for Mosquitto (Phase 6) can be added to `lar-mqtt` later; `tokio-rustls` is already in the tree through `reqwest`. |
+| D16 | **One persistent connection per Dyson.** 60 s MQTT keep-alive, an environment poll every 30 s (as HA does), a silence watchdog (no Dyson message for 3 poll intervals, at least 90 s, means reconnect), and reconnects backing off from 1 s, doubling to 60 s, with ±20 % jitter. An action aimed at a disconnected Dyson wakes the loop and waits up to 10 s for it to connect (**connect on demand**). | Live temperatures are needed in Phase 5 (the shade automation). Connect on demand means a connection that dropped overnight doesn't wait out its backoff at 06:45. |
 | D17 | **Entities and actions copy HA's `dyson_local` integration** (ha-dyson): the same entity shapes, `hvac_mode` rules, and temperature conversions (`273` for target temperatures, `273.15` for the measured one). | YAML ported from HA behaves the same in Lar, and the same target number gives the device the same value. |
 | D18 | **"Heater off" is confirmed by a positive state:** `off` or `cool`, never "not `heat`". | An unreachable heater is `unavailable`, which is also "not heat". This is Phase 1's D4 lesson: an unknown state must never look like success. |
 | D19 | **An action returns once the Dyson's broker acknowledges it** (PUBACK for the `STATE-SET`, sent with QoS 1 as libdyson does), not once the state changes. Automations confirm with `wait_template`. An action aimed at several entities tries every target, then fails naming each one that failed. | One offline heater must not stop the other from turning off. The device's own state report is the real confirmation. |
@@ -34,13 +34,13 @@ Numbering continues from the Phase 1 plan's D1–D14, so the main plan can cite 
 | D22 | **Each Dyson's host is required.** No mDNS discovery yet. | HA finds a Dyson by zeroconf when its entry has no host; Lar has no mDNS until later. `lar import` takes `--host` for entries without one, and Jim reserves the two IPs in the Deco app. |
 | D23 | **The web UI gains a generic entity page with controls**, built from the entity's domain, its owner's actions and HA-style attributes (`hvac_modes`, `preset_modes`, `options`, `min_temp`, …). Still no JavaScript. | It serves every plugin, not just the Dyson, and satisfies "controllable from the web UI". |
 | D24 | **`lar states [prefix]`** prints entity states. Control from the CLI is the existing `lar call`. | Main plan §4.2 asks for CLI control; reading state from the CLI was missing. |
-| D25 | **The temperature unit is a plugin setting** (`temperature_unit: celsius | fahrenheit`, default `celsius`). Jim's file says `fahrenheit`. | Lar has no global unit system yet; that's Phase 5. |
+| D25 | **The temperature unit is a plugin setting** (`temperature_unit: celsius | fahrenheit`, default `celsius`). Jim's file says `fahrenheit`. | Lar has no global unit system yet; that's Phase 6. |
 | D26 | **Only product type 455 (Pure Hot+Cool Link) is supported.** `455A` is read as `455`, as libdyson does. Other models are a clear config error. | It's what Jim has. Other models use different fields (`fpwr`, `auto`, …). |
 | D27 | **Entities are exactly main plan §4.2's list.** Filter life, focus mode, continuous monitoring and the sleep timer are left out. | Each is a few lines later; Phase 2 stays narrow. |
 
 ### 1.3 Out of scope
 
-`lar dyson login`, mDNS discovery, other Dyson models, the entities D27 leaves out, the "Close shade if room cool" automation (Phase 4), Bedtime's light steps (HA keeps them until Phase 4), LG ThinQ and Pushover (Phase 4), HomeKit, TLS for MQTT, MQTT QoS 2, MQTT 5, retained-message handling, and a long-lived API token (so HA still can't read Lar's states).
+`lar dyson login`, mDNS discovery, other Dyson models, the entities D27 leaves out, the "Close shade if room cool" automation (Phase 5), Bedtime's light steps (HA keeps them until Phase 5), LG ThinQ and Pushover (Phase 5), HomeKit, TLS for MQTT, MQTT QoS 2, MQTT 5, retained-message handling, and a long-lived API token (so HA still can't read Lar's states).
 
 ---
 
@@ -48,7 +48,7 @@ Numbering continues from the Phase 1 plan's D1–D14, so the main plan can cite 
 
 ### 2.1 HA today
 
-What the main plan says (§4.2): **Wakeup at 06:45 turns both heaters off**; **Bedtime at 19:30** has heater steps and light steps; **"Close shade if room cool"** reads a Dyson temperature and stays on HA until Phase 4.
+What the main plan says (§4.2): **Wakeup at 06:45 turns both heaters off**; **Bedtime at 19:30** has heater steps and light steps; **"Close shade if room cool"** reads a Dyson temperature and stays on HA until Phase 5.
 
 Not read for this draft: the exact YAML of Wakeup and Bedtime, the Dyson device names, and HA's Dyson entity ids. **Wave 0 step L0.1 records them here** before card G starts:
 
@@ -98,7 +98,7 @@ mode: single
 - **The Dysons:** two `dyson_local` devices, both model `455`. Their device names are **"Evelyn"** and **"Office"**, each renamed "Heater" by the user. So the ids are `climate.evelyn`, `fan.evelyn`, `switch.evelyn_night_mode`, `sensor.evelyn_temperature`, and the same with `office`. Lar's device names are therefore `Evelyn` and `Office`, which give the same ids. §5.8 and `wakeup.yaml` were patched from the guessed `climate.evelyn_s_room`.
 - **Wakeup turns the devices off** (`fan.turn_off`, which is `fmod OFF`), not just the heat. Lar's `climate.set_hvac_mode: off` sends the same `fmod OFF` (§5.4), so §5.8 keeps it; its confirm step still accepts `cool` (D18).
 - **Bedtime's heater steps** are only Evelyn's: `fan.turn_on` (fan on, keeping its last heat mode) and night mode on. They don't turn heat on explicitly, so §11 step 6's `bedtime_heaters.yaml` needs no heat confirm. A simple confirm that `fan.evelyn` is `on` is enough.
-- **"Close shade if room cool"** triggers on `climate.evelyn`'s `current_temperature` dropping below 68 (°F) and closes `cover.evelyn_shade` (Lutron Caséta). It stays on HA until Phase 4.
+- **"Close shade if room cool"** triggers on `climate.evelyn`'s `current_temperature` dropping below 68 (°F) and closes `cover.evelyn_shade` (Lutron Caséta). It stays on HA until Phase 5.
 - At reading time, `sensor.office_temperature` and `sensor.office_humidity` were `unknown` (Office's continuous monitoring is off), while Evelyn's read 69.2 °F and 66 %. Lar's `unknown` with `dyson_value` (§5.4) covers that.
 
 ### 2.2 The Dyson 455 protocol
@@ -1083,7 +1083,7 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 |---|---|
 | F0 gets a contract wrong, and the wave 1 agents build on it | The contracts are written out here; the orchestrator reviews F0 closely; changes go through the orchestrator |
 | `lar-mqtt` has a bug that `mock-dyson` mirrors, since both use its codec | MQ1's exact byte vectors from the spec; L0's probe and wave 5's read-only smoke test against the real devices before any command is sent |
-| The Dysons accept only one MQTT connection, or a new one kicks HA's | Found in L0, before any code depends on it. Fallback: at cutover, disable HA's two `dyson_local` entries. "Close shade if room cool" then loses its temperature until Phase 4 moves it to Lar; Jim chooses between that and delaying the cutover |
+| The Dysons accept only one MQTT connection, or a new one kicks HA's | Found in L0, before any code depends on it. Fallback: at cutover, disable HA's two `dyson_local` entries. "Close shade if room cool" then loses its temperature until Phase 5 moves it to Lar; Jim chooses between that and delaying the cutover |
 | The Dysons need MQTT 3.1.1 rather than 3.1 | `lar-mqtt` speaks both; L0 sets the default |
 | A Dyson's DHCP address changes | Reserved addresses (D22); the connection alert (D20) says which one is unreachable; mDNS discovery later |
 | A heater drops off Wi-Fi overnight and Wakeup can't reach it | Connect on demand (D16), three attempts, then an alert that names it (D18); the monitor also alerts after 12 minutes of any outage (D20) |

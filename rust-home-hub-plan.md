@@ -1,7 +1,7 @@
 # Lar: a tiny Home Assistant–style hub in Rust (plan)
 
 *Working name. "Lar" comes from the Lares, the Roman guardian spirits of the household. The final name is still to be decided (§12).*
-*Drafted 2026-11-07 from Jim's live Home Assistant 2026.9.4 config. Revision 2: **no sidecars**. Z-Wave and HomePod audio become future native Rust projects (§7). Revision 3: **midnight tasks first, then Dyson**, both ahead of comfort, Z-Wave and HomePod announcements. Revision 4: **lighter rollout**. There's no shadow phase: Lar runs the midnight tasks on its own once, then we keep an eye on the following nights. Revision 5: a **configuration web UI** (§5.4), small in Phase 1 and complete at the public alpha. Revision 6: **Phase 1 built**, live with Home Connect only (2026-11-08); decisions from the Phase 1 plan written back. Phases 2 onward are still plans. Revision 7 (2026-11-08): Jim accepts Phase 1 as built (Home Connect + ntfy). **Next are Dyson (Phase 2: heaters off in the morning) and TP-Link Deco presence (Phase 3: who is home)**; comfort and everything after it move down one phase, and the LG ThinQ and Pushover go-live moves to Phase 4.*
+*Drafted 2026-11-07 from Jim's live Home Assistant 2026.9.4 config. Revision 2: **no sidecars**. Z-Wave and HomePod audio become future native Rust projects (§7). Revision 3: **midnight tasks first, then Dyson**, both ahead of comfort, Z-Wave and HomePod announcements. Revision 4: **lighter rollout**. There's no shadow phase: Lar runs the midnight tasks on its own once, then we keep an eye on the following nights. Revision 5: a **configuration web UI** (§5.4), small in Phase 1 and complete at the public alpha. Revision 6: **Phase 1 built**, live with Home Connect only (2026-11-08); decisions from the Phase 1 plan written back. Phases 2 onward are still plans. Revision 7 (2026-11-08): Jim accepts Phase 1 as built (Home Connect + ntfy). **Next are Dyson (Phase 2: heaters off in the morning) and TP-Link Deco presence (Phase 3: who is home)**; comfort and everything after it move down one phase, and the LG ThinQ and Pushover go-live moves to Phase 4. Revision 8 (2026-11-08): **history and statistics become Phase 3**, right after Dyson (§4.3). Lar records state changes and keeps long-term statistics in its own SQLite file, so long-term statistics leave the non-goals. Deco presence and everything after it move down one phase (presence 4, comfort 5, public alpha 6, Project Z 7, security 8, Project A 9, announcements 10).*
 
 ---
 
@@ -19,7 +19,7 @@ Pitch for launch: *"Home Assistant–style automations in one small binary. Runs
 
 ### Non-goals (v1)
 - Matching HA's 2,000+ integrations. We get coverage through MQTT discovery, ESPHome and an HA bridge instead (§9).
-- HA's dashboards, energy dashboard, long-term statistics, voice assistant or add-on store.
+- HA's dashboards, energy dashboard, voice assistant or add-on store. (History graphs and long-term statistics moved into scope in revision 8: Phase 3, §4.3.)
 - Full HA API compatibility. We support a documented subset only.
 
 ---
@@ -81,7 +81,7 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 ## 4. What Lar must replace (Jim's house is user #1)
 
 ### 4.1 Midnight tasks (Phase 1)
-**Status (2026-11-08):** live for the dishwasher; the first run at 00:00 on 2026-11-09 is Phase 1's exit run. Lar starts it through `home_connect`, and alerts go through `ntfy` (Pushover waits for Phase 4). Jim accepts this as Phase 1 (2026-11-08). The dryer part waits for LG's go-live in Phase 4; until then HA starts the dryer from its own "Midnight tasks".
+**Status (2026-11-08):** live for the dishwasher; the first run at 00:00 on 2026-11-09 is Phase 1's exit run. Lar starts it through `home_connect`, and alerts go through `ntfy` (Pushover waits for Phase 5). Jim accepts this as Phase 1 (2026-11-08). The dryer part waits for LG's go-live in Phase 5; until then HA starts the dryer from its own "Midnight tasks".
 
 | Step today | Device / API | Lar plugin | Approach |
 |---|---|---|---|
@@ -100,7 +100,7 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 - The protocol is small.
 - It takes over the daily Wakeup heater control right away.
 
-**Scope is deliberately narrow.** LG ThinQ and Pushover no longer ride along (they move to Phase 4), and LG's MQTT push (D5) moves with them. The plugin brings `rumqttc` in for the Dysons alone.
+**Scope is deliberately narrow.** LG ThinQ and Pushover no longer ride along (they move to Phase 5), and LG's MQTT push (D5) moves with them. The plugin brings `rumqttc` in for the Dysons alone.
 
 | Item | Detail |
 |---|---|
@@ -108,11 +108,49 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 | Protocol | An MQTT broker built into each device, on the local network; JSON messages on `455/<serial>/command` and `455/<serial>/status/current` |
 | Credentials | Serial number, local credential and IP, imported from HA's `dyson_local` entries with `lar import`. A `lar dyson login` command (MyDyson email plus one-time code, entered by Jim) comes later, for adding new devices. |
 | Entities | fan (on/off, speed, oscillation, auto), heater (heat on/off, target temperature, **current room temperature**), night-mode switch, sensors (temperature, humidity, air quality), tilt sensor |
-| Automations that move to Lar | **Wakeup 06:45** (both heaters off) moves completely; this is the must-have. Lar confirms each heater reports heat off within 2 min and sends an `ntfy` alert if not. **Bedtime 19:30**: Lar takes the heater steps (small, same plugin), and HA keeps the light steps until Phase 4. **Close shade if room cool** stays on HA until Lutron goes native in Phase 4. |
+| Automations that move to Lar | **Wakeup 06:45** (both heaters off) moves completely; this is the must-have. Lar confirms each heater reports heat off within 2 min and sends an `ntfy` alert if not. **Bedtime 19:30**: Lar takes the heater steps (small, same plugin), and HA keeps the light steps until Phase 5. **Close shade if room cool** stays on HA until Lutron goes native in Phase 5. |
 | Done when | Both Dysons are controllable from Lar (web UI and `lar` CLI), and **Wakeup has turned both heaters off once on Lar** with HA's copy turned off. Bedtime's heater steps running once is part of the exit too, unless Jim drops them. Then keep an eye on the following mornings. |
 | To check early | Whether the Dysons accept a second local MQTT connection while HA's is still open. If not, remove the Dysons from HA when Lar takes over. |
 
-### 4.3 Presence: who is in the house (Phase 3, TP-Link Deco)
+### 4.3 History and statistics (Phase 3, right after Dyson)
+**Goal:** Lar keeps a running history of every entity's state, and long-term statistics for its sensors, like HA's recorder, and graphs them in the web UI. Jim's priority after Dyson (2026-11-08). The house is expected to gain many more sensors, so the storage is built for growth from the start.
+
+**Why next:**
+- The Dyson sensors (temperature, humidity, air quality, VOC) are Lar's first measurements, and their history only starts once Lar records it.
+- It needs no device, cloud account or credentials.
+
+**A core crate, not a plugin.** The recorder needs every state change, its own API routes and its own UI pages, and the plugin API offers none of these. It is `lar-history`, behind a `history` cargo feature (on in Jim's build). This replaces "long-term history is an optional plugin" (§5.1). The recorder, API and UI use only a `HistoryStore` trait, as the state store does with `Store`, so the storage layout or engine can change later without touching them.
+
+| Item | Detail |
+|---|---|
+| Recording | A second event-bus subscriber next to the state store's. It only sees real changes, because the state machine drops identical updates. If it lags, it records a snapshot of all states and marks a gap. **Recording rules** per entity or glob: `exclude`, `min_interval` (the shortest gap between saved readings) and `min_change` (the smallest change worth saving). HA has no such rules, which is a big reason its database grows to gigabytes. |
+| Storage file | `history.db` next to `lar.db` in the config folder (setting `history.path`). SQLite again: it's already in the binary, so there's no new crate. WAL with `synchronous=NORMAL` and a small page cache, on its own writer thread, with writes batched every ~30 s. Losing the last few seconds of history in a power cut is acceptable, so it doesn't pay `lar.db`'s fsync on every write (~4 ms, X2) or queue behind the alarm state. Deleting `history.db` loses history and nothing else. |
+| Numeric readings | Stored the way time-series databases store them, inside SQLite. New readings go to an append-only staging table. Once an hour, each sensor's readings are packed into one row keyed by (entity, hour): time gaps and value steps at the sensor's own precision, as varints. That's about 2–4 bytes per reading instead of ~30 for one row per reading, and disk writes stay close to the size of the data. One row per reading would rewrite a 4 KB page per sensor per batch, roughly 100× more writes, which wears out a Pi's SD card. **Lossless:** a reading that doesn't fit the sensor's precision is stored as a full float. A few hundred lines of Rust, no new crate. |
+| Text states | Plain rows in a `WITHOUT ROWID` table keyed by (entity, time), with each distinct attribute set stored once, like HA's `state_attributes`. Heater on/off, the dishwasher program and, later, the door sensors change rarely. |
+| Statistics | For entities with `state_class: measurement` (the Dyson sensors already set it): time-weighted mean, min and max per 5 minutes and per hour. Computed in memory as readings arrive (about 64 bytes per sensor), so they include readings the recording rules drop; a restart loses only the 5-minute window in progress. The unit is tracked per sensor, so a °C/°F switch starts a new series instead of mixing the two. |
+| Retention | Raw readings: `keep_raw`, default 365 days, set per entity or glob, `forever` allowed. 5-minute statistics: 10 days. Hourly statistics: forever, for every sensor. A daily purge deletes by entity and time range. SQLite reuses the freed pages, so the file stops growing once retention is reached and never needs `VACUUM`. |
+| Charts | On each entity's own page (no dashboards): server-rendered inline SVG, still with no JavaScript (D6). Inside the raw window the chart draws the readings themselves; when a range has more readings than the chart has pixels, it keeps one min and one max per pixel, so short spikes stay visible. Older ranges use the hourly mean with a min–max band, so graphs go back forever. Range links (1 h, 6 h, 24 h, 7 d, 30 d, 1 y, all) plus earlier and later links; at 1 h and 6 h every reading is its own point. Text states draw as a timeline bar, and `unavailable` shows as a gap. |
+| Individual readings | **Every recorded reading can be viewed, not just charted.** A table under the chart lists each reading in the chosen range (time and value; for text states, each change and how long it lasted), newest first, 100 per page, with earlier and later links. Hover tooltips on chart points (SVG `<title>`, no JavaScript). Also the API and `lar history <entity> [--since 24h] [--csv]`. Beyond a sensor's `keep_raw` only the hourly mean, min and max remain, and the table shows those rows instead. |
+| API | `GET /api/history/period/{start}` shaped like HA's (`filter_entity_id`, `end_time`), plus `GET /api/lar/statistics`. HA serves statistics only over WebSocket, which waits for Phase 6. |
+| Status page | `history.db`'s size and its growth per day, to keep an eye on as sensors are added. |
+| HA import (optional) | `lar import history` reads HA's hourly `statistics` table (HA keeps it forever) for the entities Lar has, so graphs reach back to before Lar. Needs a copy of `home-assistant_v2.db` from the VM. |
+| Expected size (estimates) | Today, 2 Dysons: ~35 MB a year of raw readings. 200 sensors reporting every 30 s: ~600 MB a year raw, plus ~70 MB a year of hourly statistics. 50 energy circuits reporting once a second would add ~5 GB a year if kept forever, so they'd get a short `keep_raw`. |
+| Footprint | Under 1 MB of extra idle RSS (small page cache) and a small binary cost, since SQLite is already linked. Measured against §3 and the per-PR ratchet. |
+| Not in Phase 3 | Dashboards or a dashboard builder, the energy dashboard, sums for `total`/`total_increasing` sensors, history in templates, and export to InfluxDB or Prometheus (an optional export plugin later, if a house outgrows SQLite). |
+| Done when | Both Dysons' entity pages show history recorded by Lar: individual readings for the last day, and the hourly band beyond the raw window (checked with a short `keep_raw` on a test config). The X2 crash test (100 `kill -9`s during writes) loses at most the last unwritten batch, and the file always opens. The footprint is inside §3. Then keep an eye on size and growth for a week. |
+| To check early | Real Dyson change rates (how many readings a day are actual changes), compressed bytes per reading on real Dyson data, and WAL growth and checkpoints on macOS with `synchronous=NORMAL`. |
+
+```yaml
+# lar.yaml
+history:
+  keep_raw: 365d                                # default for every entity
+  exclude: ["sensor.*_signal_strength"]
+  sensors:
+    "sensor.*_temperature": { keep_raw: forever }
+    "sensor.circuit_*": { keep_raw: 30d, min_interval: 10s }   # per-second energy data, if it ever arrives
+```
+
+### 4.4 Presence: who is in the house (Phase 4, TP-Link Deco)
 **Goal:** Lar knows who is home, from the Deco mesh's client list, and shows it. Jim's second priority after Phase 1 (2026-11-08). This replaces "a Deco port later": the Deco plugin comes first and `presence_lan` (ARP/ping) becomes only a fallback if the Deco API proves unworkable.
 
 | Item | Detail |
@@ -124,21 +162,21 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 | Entities | A `device_tracker` (home / not_home) per tracked person, keyed by their phone's MAC; a `binary_sensor.adult_home` (Jim, Stacy, Halmi); a sensor with the count of online clients; the full client list (name, MAC, IP, which Deco, since when) on a web UI page and in `lar presence`. |
 | Polling | Every 30 s by default (the Deco doesn't push). Re-login on session expiry. A person goes `not_home` only after a grace period (default 10 min), because iPhones drop Wi-Fi while asleep. |
 | Phones | Each tracked iPhone should use a fixed Private Wi-Fi Address on the home network (not "Rotating"), or its MAC changes. The setup page lists clients so Jim can pick each person's phone. |
-| Automations that move to Lar | None required. HA's "adult is home" condition on Midnight tasks is disabled today; Lar's version can be switched on later. The home/away thermostat automation uses it in Phase 4. |
+| Automations that move to Lar | None required. HA's "adult is home" condition on Midnight tasks is disabled today; Lar's version can be switched on later. The home/away thermostat automation uses it in Phase 5. |
 | Done when | Lar's presence matches reality once for each of Jim, Stacy and Halmi leaving and coming home, and the web UI shows who is in the house. Then keep an eye on it for a week for false "away". |
 | To check early | Which Deco model and firmware Jim has, and whether its local login still works with the owner password (some firmware moved to TP-Link ID logins). If it doesn't, fall back to `presence_lan` (ARP/ping) for the same entities. Also whether Lar's login kicks HA's session or the Deco app's. |
 
-### 4.4 Comfort (Phase 4)
+### 4.5 Comfort (Phase 5)
 | Automation | Devices | Plugin |
 |---|---|---|
 | Bedtime 19:30: lights to 1% (the Dyson steps are already native from Phase 2) | Hue | `hue` (local API with live event stream) |
-| Home empty for 10 min: thermostat off, 3 lights off; someone home: thermostat to heat/cool | Nest (Google SDM API), Hue, Deco presence from Phase 3 | `nest_sdm`, `hue`, `deco` |
+| Home empty for 10 min: thermostat off, 3 lights off; someone home: thermostat to heat/cool | Nest (Google SDM API), Hue, Deco presence from Phase 4 | `nest_sdm`, `hue`, `deco` |
 | Close the shade when the room drops below 68 °F, and 1 h before sunrise | Lutron Caseta (local TLS with client certs), Dyson temperature, sun position | `lutron_caseta`, `dyson`, core sun trigger |
 | Fridge door open > 3 min → push | SmartThings | `smartthings` (official API) |
 | Dryer at midnight, with its alert; Pushover as a second alert channel (built in Phase 1, not live) | LG ThinQ, Pushover | `lg_thinq` (plus LG's MQTT push, D5), `pushover`. Small enough to pull forward whenever Jim has the LG token. |
 | All of the above visible in Apple Home | none | `lar-hap` HomeKit bridge |
 
-### 4.5 Security, replacing Alarmo (Phase 7; waits on Project Z)
+### 4.6 Security, replacing Alarmo (Phase 8; waits on Project Z)
 | Need | Today | Lar approach |
 |---|---|---|
 | 5 door contact sensors (Ring Alarm Contact Sensor gen 2, Z-Wave), intrusion and tamper | Z-Wave JS add-on | `zwave` plugin on **Project Z** (§7.1). Existing network keys are imported, so devices don't need re-pairing. |
@@ -148,8 +186,8 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 | Critical phone alert listing the open sensors | HA Companion app | `pushover`, emergency priority |
 | Water leak: critical alert with a 15-min cooldown | automation | ported automation |
 | Auto-disarm at 04:30 daily | automation | ported automation |
-| Siren on HomePods: full volume, `intruder.mp3`, repeating "Intruder alert!" until disarmed | `apple_tv` (pyatv) + Piper TTS | `announcer` plugin on **Project A** (§7.2). Phase 7 ships with critical push only; the siren arrives with Phase 9. |
-| "Washer/dryer/dishwasher has finished" announcements (08:00–19:00) | same | Phase 9 |
+| Siren on HomePods: full volume, `intruder.mp3`, repeating "Intruder alert!" until disarmed | `apple_tv` (pyatv) + Piper TTS | `announcer` plugin on **Project A** (§7.2). Phase 8 ships with critical push only; the siren arrives with Phase 10. |
+| "Washer/dryer/dishwasher has finished" announcements (08:00–19:00) | same | Phase 10 |
 | Ring doorbell | Ring-MQTT add-on | Deferred. A native `ring` plugin later if wanted (unofficial API). |
 
 **Not migrating unless asked:** Enphase, Roborock, Denon/HEOS, Harmony, Apple TV control, the LG TV, Google Calendar, Forecast.Solar, Pirate Weather, InfluxDB, Matter Server devices (inventory needed).
@@ -176,8 +214,8 @@ The two idle-RSS rows are not like for like: Phase 0's was a 6 h soak with the n
 - **Registry and state machine:** entities have ids, states and attributes. Every change goes on the event bus as a `tokio::sync::broadcast` event.
 - **Actions (HA calls these services):** `domain.action` calls dispatched to plugins, the same shape as HA, so YAML ports over cleanly.
 - **Supervisor:** each plugin runs in its own task, with health status, restart with exponential backoff, and panic isolation.
-- **Store:** SQLite through `rusqlite` (bundled, WAL, `synchronous=FULL`), written from one dedicated thread. Phase 0 (X2) kept it over `redb`: redb saved only 0.5 MB of binary and 0.05 MB of memory, below the 1 MB bar for switching, and both survived 100 crash kills. It holds the state needed to restore after a restart, the alarm state and a short history. Long-term history is an optional plugin.
-- **Platform layer:** installs as a launchd or systemd service from hand-written files (D9; Windows waits for Phase 5); handles directories and the log file, and later serial ports and mDNS.
+- **Store:** SQLite through `rusqlite` (bundled, WAL, `synchronous=FULL`), written from one dedicated thread. Phase 0 (X2) kept it over `redb`: redb saved only 0.5 MB of binary and 0.05 MB of memory, below the 1 MB bar for switching, and both survived 100 crash kills. It holds the state needed to restore after a restart and the alarm state. History and statistics (Phase 3, §4.3) live in a second SQLite file, `history.db`, written by the core crate `lar-history` with lighter durability settings; revision 8 dropped the earlier idea of an optional history plugin.
+- **Platform layer:** installs as a launchd or systemd service from hand-written files (D9; Windows waits for Phase 6); handles directories and the log file, and later serial ports and mDNS.
 
 ### 5.2 Automation engine: a subset of HA's YAML
 Supported from day one, because Jim's automations use all of it:
@@ -187,7 +225,7 @@ Supported from day one, because Jim's automations use all of it:
 - **Scripts** with `fields`. **Automation modes:** `single`/`restart`/`queued`/`parallel`.
 - **Templates:** `minijinja` (a Rust version of Jinja2) with HA-style helpers: `states()`, `is_state()`, `state_attr()`, `now()`, `trigger.*`, plus filters such as `map`, `join` and `default`.
 - **Device-based steps** (`device_id`/`entity_id` UUIDs) are translated into plain entity actions by the importer (§9), not supported at runtime.
-- **Per-automation `run: shadow | live`** (§8). This is a separate key because HA already uses `mode` for `single`/`queued`. Shadow mode is still Phase 5.
+- **Per-automation `run: shadow | live`** (§8). This is a separate key because HA already uses `mode` for `single`/`queued`. Shadow mode is still Phase 6.
 - **Scoping (Phase 1, D12):** variables set inside a nested sequence (`if` branches, repeat bodies, parallel branches, `wait`) are not visible after it.
 - **`now()` (Phase 1, D13)** renders as RFC 3339 (`2026-11-08T00:00:00-08:00`), not Python's format. Use `now().hour` and similar for parts.
 
@@ -225,9 +263,9 @@ Phase 1 additions (the real definition is in `crates/lar-plugin-api`, which supe
 The plugin API crate follows semver, with a stability promise from 1.0. Entity types to start with: `switch`, `binary_sensor`, `sensor`, `select`, `button`, `light`, `fan`, `climate`, `cover`, `lock`, `alarm_control_panel`, `media_player`, `notify`.
 
 ### 5.4 API, UI, HomeKit
-- **API:** REST and WebSocket through `axum`, deliberately shaped like HA's (`/api/states`, `call_service`, `subscribe_events`) so existing tooling adapts easily. Phase 1 ships REST only; the WebSocket API moves to Phase 5 (D14).
+- **API:** REST and WebSocket through `axum`, deliberately shaped like HA's (`/api/states`, `call_service`, `subscribe_events`) so existing tooling adapts easily. Phase 1 ships REST only; the WebSocket API moves to Phase 6 (D14). Phase 3 adds `/api/history/period` in HA's shape and a Lar-only statistics endpoint (§4.3).
 - **Web UI (view and configure):** server-rendered pages embedded in the binary, with no JavaScript framework and no build step. Phase 1 (D6) uses plain HTML forms with no JavaScript at all, and the templates are compiled in with `include_str!`; htmx and `rust-embed` are dropped for now. Pages are only rendered when opened, so the UI costs nothing while idle. The target binary cost is a few hundred KB, to be measured.
-  - **View:** entities, automations (last run, step-by-step trace), plugin health, logs.
+  - **View:** entities (with history charts from Phase 3), automations (last run, step-by-step trace), plugin health, logs.
   - **Configure plugins:** forms generated from each plugin's `config_schema`, so there's no hand-written page per plugin, plus "Connect" buttons for sign-in flows such as Home Connect's.
   - **Credentials:** entered once, saved to the secrets file, never shown again.
   - **Automations:** turn on or off, "Run now", and edit with validation before saving. A visual automation editor comes at the public alpha.
@@ -241,7 +279,7 @@ The plugin API crate follows semver, with a stability promise from 1.0. Entity t
 ### 5.5 Repository layout
 ```
 lar/
-  crates/  lar-core  lar-config  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-platform (service files, log file)  lar (bin)
+  crates/  lar-core  lar-config  lar-automation  lar-plugin-api  lar-api  lar-hap  lar-store  lar-history  lar-platform (service files, log file)  lar (bin)
            lar-zwave  (Project Z, standalone-usable)   lar-airplay  (Project A, standalone-usable)
   plugins/ home_connect  lg_thinq  pushover  ntfy  dyson  deco  alarm  zwave  hue  lutron_caseta
            nest_sdm  smartthings  presence_lan  mqtt  homeassistant  announcer
@@ -261,14 +299,14 @@ lar/
 | time, DST | `jiff` | active |
 | templates | `minijinja` | active |
 | MQTT client and embeddable broker | `rumqttc` / `rumqttd` | active. The broker can replace the Mosquitto add-on. The client arrives in Phase 2 (Dyson). |
-| Deco local API crypto (Phase 3) | `rsa`, `aes`, `cbc` | active (RustCrypto). `rsa` is used for encryption only; see §4.3. |
+| Deco local API crypto (Phase 4) | `rsa`, `aes`, `cbc` | active (RustCrypto). `rsa` is used for encryption only; see §4.4. |
 | mDNS | `mdns-sd` | active |
 | HTTP server | `axum` | active |
-| storage | `rusqlite` (bundled, trimmed) | active. Phase 0 kept it over `redb` (X2). |
+| storage | `rusqlite` (bundled, trimmed) | active. Phase 0 kept it over `redb` (X2). From Phase 3 it also holds history, with numeric readings packed into compressed hourly blocks instead of a separate time-series database (§4.3). |
 | config schemas | `schemars` | active |
 | embedded UI assets | `rust-embed` | active. Dropped for Phase 1 (D6): templates are compiled in with `include_str!`. |
-| service install | hand-written launchd and systemd files | Phase 1 (D9) dropped the `service-manager` crate. Windows waits for Phase 5. |
-| sun position | NOAA equations, written in the sun-trigger chunk | Phase 1 (D10) dropped the `sunrise` crate, which pulls in `chrono`. The chunk slipped to Phase 4. |
+| service install | hand-written launchd and systemd files | Phase 1 (D9) dropped the `service-manager` crate. Windows waits for Phase 6. |
+| sun position | NOAA equations, written in the sun-trigger chunk | Phase 1 (D10) dropped the `sunrise` crate, which pulls in `chrono`. The chunk slipped to Phase 5. |
 | password hashing, HMAC | `ring` | direct dependency since Phase 1 (PBKDF2 for the UI login, D7) |
 | async stream helpers | `futures-util` | direct dependency since Phase 1 |
 | serial ports (Project Z) | `tokio-serial` / `serialport` | active |
@@ -289,15 +327,16 @@ Each of Jim's phases is done when it **works once on its own**; after that we ke
 | Phase | Scope | Size | Exit criterion |
 |---|---|---|---|
 | **0. Spike** | Workspace, release profile, minimal state machine, scheduler, one HTTP plugin. Measure the real footprint on the M1 and a Pi. | S | Baseline numbers published; budgets in §3 confirmed or revised. **Done 2026-11-08 on the M1** ([`bench/BASELINE.md`](bench/BASELINE.md)). CI and its footprint gate run on `ten20j/lar`, and the gate was proven against a throwaway PR. Still owed: a run on a Pi. |
-| **1. Midnight tasks on Lar** (**live 2026-11-08 with Home Connect only; exit run at 00:00 on 2026-11-09**) | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. **As built:** the dishwasher is live through `home_connect` with `ntfy` alerts; `lg_thinq` and `pushover` are built and tested against mocks, but their go-live moved to Phase 4. Jim accepted Phase 1 as built on 2026-11-08. HA keeps the dryer, and its "Midnight tasks" lost only the dishwasher steps. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
+| **1. Midnight tasks on Lar** (**live 2026-11-08 with Home Connect only; exit run at 00:00 on 2026-11-09**) | The core (states, events, actions, scheduler, the automation engine from §5.2, storage, CLI, background service), plus `home_connect` (dishwasher), `lg_thinq` (dryer) and `pushover`. A small web UI: status page, "Run now", and setup pages for Home Connect, LG and Pushover. HA's "Midnight tasks" automation is turned off when Lar takes over, so the two never both act. **As built:** the dishwasher is live through `home_connect` with `ntfy` alerts; `lg_thinq` and `pushover` are built and tested against mocks, but their go-live moved to Phase 5. Jim accepted Phase 1 as built on 2026-11-08. HA keeps the dryer, and its "Midnight tasks" lost only the dishwasher steps. | L | Lar runs the midnight tasks **once, end to end, with no help from HA**, either triggered by hand with `lar run midnight_tasks` or at 00:00. Then keep an eye on the following nights: a short push after each run for the first week, then only on failure. |
 | **2. Dyson: heaters off in the morning** (**next**; plan: [phase-2-plan.md](phase-2-plan.md)) | `dyson` plugin over local MQTT with `rumqttc` (§4.2); setup page and import of HA's credentials; Wakeup 06:45 moves to Lar with a confirm-and-alert step, plus Bedtime's heater steps | M | Wakeup turns both heaters off once on Lar, with HA's copy off; then keep an eye on the following mornings |
-| **3. Presence: who is home** | `deco` plugin over the Deco's local API (§4.3): per-person `device_tracker`s, `adult_home`, a "who's home" page in the web UI and `lar presence`; `presence_lan` only as a fallback | M | Presence matches reality for each adult leaving and returning once; the UI shows who is in the house |
-| **4. Comfort + HomeKit** | `hue`, `lutron_caseta`, `nest_sdm`, `smartthings`, `lar-hap`; the rest of §4.4 moves over and HA's copies are turned off. Also the **LG ThinQ and Pushover go-live** from Phase 1 (the dryer moves from HA to Lar, with its alert) and LG's MQTT push (D5); this can be pulled forward on its own | L | Each automation runs once on Lar; devices, including the Dysons, show up in Apple Home |
-| **5. Public alpha** | Docs site, installers, the full configuration UI (setup pages for every plugin, automation editing, a visual automation editor), `ha-import`, the `homeassistant` bridge and shadow mode (for people trying Lar next to their HA), HA-format MQTT discovery, ESPHome native API, footprint dashboard, plugin template, HA add-on package | L | Launch (§9) |
-| **6. Project Z: native Z-Wave** | §7.1, milestones Z0–Z3 | XL | Jim's 7 Ring sensors report through `lar-zwave` with no Z-Wave JS running |
-| **7. Security on Lar** | `alarm`, `zwave` plugin, critical alerts, Security System accessory, watchdog for sensors going quiet | L | One arm/trigger/disarm drill and one leak drill pass. **HAOS VM can now be shut down** (see §12, decision 4). |
-| **8. Project A: native AirPlay sender** | §7.2, milestones A0–A3 | L/XL | Intruder clip plays on 3 HomePods at once and stops on disarm |
-| **9. Announcements** | `announcer` plugin: alarm siren, "has finished" announcements | S | One siren drill passes |
+| **3. History and statistics** (after Phase 2) | `lar-history` (§4.3): a recorder on the event bus writing to its own `history.db`; compressed raw readings with per-sensor retention and recording rules; 5-minute and hourly min/mean/max, hourly kept forever; SVG charts on the entity page; an HA-shaped history API and `lar history`; optional import of HA's statistics | M | Both Dysons' entity pages show history recorded by Lar, from individual readings to the hourly band, and the footprint stays inside §3; then keep an eye on growth for a week |
+| **4. Presence: who is home** | `deco` plugin over the Deco's local API (§4.4): per-person `device_tracker`s, `adult_home`, a "who's home" page in the web UI and `lar presence`; `presence_lan` only as a fallback | M | Presence matches reality for each adult leaving and returning once; the UI shows who is in the house |
+| **5. Comfort + HomeKit** | `hue`, `lutron_caseta`, `nest_sdm`, `smartthings`, `lar-hap`; the rest of §4.5 moves over and HA's copies are turned off. Also the **LG ThinQ and Pushover go-live** from Phase 1 (the dryer moves from HA to Lar, with its alert) and LG's MQTT push (D5); this can be pulled forward on its own | L | Each automation runs once on Lar; devices, including the Dysons, show up in Apple Home |
+| **6. Public alpha** | Docs site, installers, the full configuration UI (setup pages for every plugin, automation editing, a visual automation editor), `ha-import`, the `homeassistant` bridge and shadow mode (for people trying Lar next to their HA), HA-format MQTT discovery, ESPHome native API, footprint dashboard, plugin template, HA add-on package | L | Launch (§9) |
+| **7. Project Z: native Z-Wave** | §7.1, milestones Z0–Z3 | XL | Jim's 7 Ring sensors report through `lar-zwave` with no Z-Wave JS running |
+| **8. Security on Lar** | `alarm`, `zwave` plugin, critical alerts, Security System accessory, watchdog for sensors going quiet | L | One arm/trigger/disarm drill and one leak drill pass. **HAOS VM can now be shut down** (see §12, decision 4). |
+| **9. Project A: native AirPlay sender** | §7.2, milestones A0–A3 | L/XL | Intruder clip plays on 3 HomePods at once and stops on disarm |
+| **10. Announcements** | `announcer` plugin: alarm siren, "has finished" announcements | S | One siren drill passes |
 | **Later** | Project Z milestone Z4, WASM tier, Matter research, a native `ring` plugin | n/a | n/a |
 
 ---
@@ -376,10 +415,10 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
 ## 8. Reliability (it's a security system)
 
 - **Simple rollout.** Each automation moves to Lar by running it once on its own, then keeping an eye on it. HA's copy is turned off at the same moment, so the two never both act. For the first week after a move, Lar sends a short push after each run; after that it only speaks up on failure.
-- **Shadow mode (optional, Phase 5).** For other people trying Lar next to their HA, an automation can run as `shadow` and log what it would do. Jim's rollout skips it.
+- **Shadow mode (optional, Phase 6).** For other people trying Lar next to their HA, an automation can run as `shadow` and log what it would do. Jim's rollout skips it.
 - **Self-monitoring.** If an entity is `unavailable` beyond a threshold, a plugin is unhealthy, or a scheduled run is missed, Lar sends a high-priority alert. Today's Z-Wave outage would have produced one.
 - **Missed triggers.** If Lar was down at 00:00, a configurable catch-up window (default 30 min) runs the task late instead of skipping it.
-- **Durability.** Alarm state and entity state are persisted on every change and restored on startup. Shutdown on SIGTERM is graceful.
+- **Durability.** Alarm state and entity state are persisted on every change and restored on startup. Shutdown on SIGTERM is graceful. History is written in batches and may lose its last ~30 s in a power cut, by design (§4.3).
 - **Testing:**
   - a fake clock covering DST and midnight edge cases
   - recorded HTTP fixtures for Home Connect and ThinQ
@@ -408,7 +447,7 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
    - MIT/Apache-2.0 dual license
    - CONTRIBUTING guide, good-first-issue ports, a Matrix or Discord channel
    - an RFC process for changes to the core API
-8. **Launch** after Phase 5: Show HN, r/rust, r/homeassistant, r/homeautomation, with a demo comparing RAM side by side. A second launch moment comes when Project Z lands ("native Rust Z-Wave").
+8. **Launch** after Phase 6: Show HN, r/rust, r/homeassistant, r/homeautomation, with a demo comparing RAM side by side. A second launch moment comes when Project Z lands ("native Rust Z-Wave").
 9. **Trademark care:** no "Home Assistant" in the name or logo. Describe compatibility factually, and check the Open Home Foundation's trademark guidelines.
 
 ---
@@ -418,15 +457,16 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
 | Risk | Mitigation |
 |---|---|
 | Footprint creep | Per-PR CI budgets; plugins are features |
+| History grows faster than expected as sensors are added | Recording rules and per-sensor retention, compressed numeric blocks, size and growth on the status page; an export plugin to an external time-series database if a house outgrows SQLite (§4.3) |
 | Home Connect connection flakiness or rate limits | Event stream plus cached state, reconnect with backoff, minimal polling |
 | **Project Z: S2 security is complex, and bugs mean missed alarms** | Replay tests from real traffic, a spare test stick, a drill on the real sensors before cutover, sensors-only scope first |
 | **Project A: AirPlay is reverse-engineered and can break on Apple updates** | Announcement-only scope, a compatibility matrix, a nightly self-test, and critical push as the primary alarm channel |
-| Security on Lar waits for Project Z | HA keeps running for the alarm until Phase 7 (§12, decision 4) |
+| Security on Lar waits for Project Z | HA keeps running for the alarm until Phase 8 (§12, decision 4) |
 | Licensing contamination | MIT/Apache only; no GPL code; reuse the Z-Wave JS device database only after a license check |
 | Deco firmware changes its local login or encryption | Pin tested firmware versions in the plugin docs; `presence_lan` (ARP/ping) as a fallback feeding the same entities |
 | Unofficial cloud APIs (Ring, Schlage) break | Kept as optional plugins, not core |
 | Scope creep toward "rewrite all of HA" | Non-goals in §1; coverage through MQTT, ESPHome, HomeKit and the HA bridge |
-| One-maintainer bus factor | Public from Phase 5; flagship crates; contributor documentation |
+| One-maintainer bus factor | Public from Phase 6; flagship crates; contributor documentation |
 
 ---
 
@@ -434,17 +474,18 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
 - A Home Connect developer account and app (free), for the `home_connect` client ID and secret (Phase 1, done).
 - The ntfy iPhone app, subscribed to the random topic name kept in `secrets.yaml` (Phase 1).
 - Nothing new for Dyson (Phase 2): the local credentials come from HA's existing config. Jim's go-ahead to turn off HA's Wakeup automation (and Bedtime's heater steps) when Lar takes over.
-- For Deco presence (Phase 3): the Deco model and firmware version, the owner password (typed into Lar's setup page, or imported if HA's Deco integration has it), each adult's phone picked from the client list, and those phones set to a fixed Private Wi-Fi Address.
-- An LG ThinQ personal access token (LG ThinQ Developer site) (now Phase 4).
-- A Pushover account and app token, with Critical Alerts turned on in the iOS app (now Phase 4).
+- Nothing for history (Phase 3). Optionally, a copy of HA's `home-assistant_v2.db` from the VM, to import HA's long-term statistics.
+- For Deco presence (Phase 4): the Deco model and firmware version, the owner password (typed into Lar's setup page, or imported if HA's Deco integration has it), each adult's phone picked from the client list, and those phones set to a fixed Private Wi-Fi Address.
+- An LG ThinQ personal access token (LG ThinQ Developer site) (now Phase 5).
+- A Pushover account and app token, with Critical Alerts turned on in the iOS app (now Phase 5).
 - Z-Wave network keys and the node cache exported from the Z-Wave JS add-on (Project Z).
 - Optional but recommended for Project Z: a spare 800-series Z-Wave USB stick and one or two test sensors.
 
 ## 12. Open decisions
 1. **Name.** "Lar" is free on crates.io. Other free names: *Eave*, *Inglenook*, *Hob*, *Hearthd*. Check GitHub, domains and trademarks before choosing.
 2. **License.** MIT/Apache-2.0 dual is recommended.
-3. **Repository.** Public from day one, or private until Phase 5? Which GitHub owner or org?
-4. **Security until Phase 7.** Keep HA running just for the alarm and leak sensors until native Z-Wave lands (recommended), or shut the VM down after Phase 4 and go without the alarm in the meantime?
+3. **Repository.** Public from day one, or private until Phase 6? Which GitHub owner or org?
+4. **Security until Phase 8.** Keep HA running just for the alarm and leak sensors until native Z-Wave lands (recommended), or shut the VM down after Phase 5 and go without the alarm in the meantime?
 5. **Platforms for v1.** macOS and Linux (including the Pi) recommended first, Windows at the public alpha.
 
 ## 13. References

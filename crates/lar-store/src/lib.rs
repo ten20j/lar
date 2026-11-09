@@ -36,7 +36,7 @@ pub enum StoreError {
 pub trait Store: Send + 'static {
     /// Every saved state, in no particular order.
     fn load_states(&mut self) -> Result<Vec<State>, StoreError>;
-    /// Durable (fsync'd) when it returns: alarm state will live here in Phase 7.
+    /// Durable (fsync'd) when it returns: alarm state will live here in Phase 8.
     fn put_state(&mut self, state: &State) -> Result<(), StoreError>;
     /// Removes a state; removing a missing one is fine.
     fn delete_state(&mut self, id: &EntityId) -> Result<(), StoreError>;
