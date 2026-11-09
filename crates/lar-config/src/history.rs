@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde::de::Deserializer;
+use serde::de::{self, Deserializer, Visitor};
 
 /// The `history:` section of lar.yaml. Absent = these defaults.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -88,40 +88,154 @@ fn thirty_s() -> Duration {
     Duration::from_secs(30)
 }
 
+const HOUR: u64 = 3600;
+const DAY: u64 = 24 * HOUR;
+
+/// A span as written in YAML: text such as `30s`, or a bare integer of seconds.
+struct Raw(String);
+
+impl<'de> Deserialize<'de> for Raw {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Raw;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a span such as 30s")
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Raw, E> {
+                Ok(Raw(v.to_string()))
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Raw, E> {
+                Ok(Raw(v.to_string()))
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Raw, E> {
+                Ok(Raw(v.to_string()))
+            }
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Raw, E> {
+                Ok(Raw(v.to_string()))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// Parses `<integer><unit>` (s, m, h, d, w) or a bare integer of seconds.
+fn parse_span(text: &str) -> Option<Duration> {
+    let (digits, unit) = match text.char_indices().last()? {
+        (i, c) if c.is_ascii_alphabetic() => (&text[..i], c),
+        _ => (text, 's'),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: u64 = digits.parse().ok()?;
+    let per = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => HOUR,
+        'd' => DAY,
+        'w' => 7 * DAY,
+        _ => return None,
+    };
+    n.checked_mul(per).map(Duration::from_secs)
+}
+
+fn span<E: de::Error>(text: &str, forever: bool) -> Result<Duration, E> {
+    parse_span(text).ok_or_else(|| {
+        let or = if forever { " or forever" } else { "" };
+        E::custom(format!(
+            "expected a number with a unit, such as 30s, 10m, 12h, 365d or 4w{or}, found `{text}`"
+        ))
+    })
+}
+
+fn keep_raw_of<E: de::Error>(raw: &Raw) -> Result<KeepRaw, E> {
+    if raw.0 == "forever" {
+        return Ok(KeepRaw::Forever);
+    }
+    let d = span(&raw.0, true)?;
+    if d < Duration::from_secs(HOUR) {
+        return Err(E::custom(format!(
+            "keep_raw must be at least 1h, found `{}`",
+            raw.0
+        )));
+    }
+    Ok(KeepRaw::For(d))
+}
+
 /// `deserialize_with` for `keep_raw`: a span (`365d`) or `forever`, at least `1h`.
-#[allow(unused_variables)] // card RU
 fn keep_raw<'de, D: Deserializer<'de>>(d: D) -> Result<KeepRaw, D::Error> {
-    todo!("card RU")
+    keep_raw_of(&Raw::deserialize(d)?)
 }
 
 /// `deserialize_with` for an entity's optional `keep_raw`.
-#[allow(unused_variables)] // card RU
 fn opt_keep_raw<'de, D: Deserializer<'de>>(d: D) -> Result<Option<KeepRaw>, D::Error> {
-    todo!("card RU")
+    Option::<Raw>::deserialize(d)?
+        .map(|r| keep_raw_of(&r))
+        .transpose()
 }
 
 /// `deserialize_with` for `min_interval`: a span of at most `1d`.
-#[allow(unused_variables)] // card RU
 fn opt_interval<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Duration>, D::Error> {
-    todo!("card RU")
+    Option::<Raw>::deserialize(d)?
+        .map(|r| {
+            let v = span(&r.0, false)?;
+            if v > Duration::from_secs(DAY) {
+                return Err(de::Error::custom(format!(
+                    "min_interval must be at most 1d, found `{}`",
+                    r.0
+                )));
+            }
+            Ok(v)
+        })
+        .transpose()
 }
 
 /// `deserialize_with` for `min_change`: finite and not negative.
-#[allow(unused_variables)] // card RU
 fn opt_min_change<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
-    todo!("card RU")
+    match Option::<f64>::deserialize(d)? {
+        Some(v) if !v.is_finite() || v < 0.0 => Err(de::Error::custom(format!(
+            "min_change must be a finite number, not negative, found `{v}`"
+        ))),
+        other => Ok(other),
+    }
 }
 
 /// `deserialize_with` for `flush_interval`: a span from `1s` to `10m`.
-#[allow(unused_variables)] // card RU
 fn flush_interval<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
-    todo!("card RU")
+    let raw = Raw::deserialize(d)?;
+    let v = span(&raw.0, false)?;
+    if v < Duration::from_secs(1) || v > Duration::from_secs(600) {
+        return Err(de::Error::custom(format!(
+            "flush_interval must be from 1s to 10m, found `{}`",
+            raw.0
+        )));
+    }
+    Ok(v)
+}
+
+/// True for lowercase letters, digits, `_`, `.`, `*` and `?` only.
+fn glob_ok(glob: &str) -> bool {
+    glob.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '*' | '?'))
 }
 
 /// Lists every bad glob in `exclude` and in the `entities` keys; `lar check` prints them.
-#[allow(unused_variables)] // card RU
 pub fn validate(config: &HistoryConfig) -> Vec<String> {
-    todo!("card RU")
+    let bad = |place: &str, g: &String| {
+        (!glob_ok(g)).then(|| {
+            format!(
+                "history.{place}: bad pattern `{g}`; use lowercase letters, digits, _ . * and ?"
+            )
+        })
+    };
+    let mut out: Vec<String> = config
+        .exclude
+        .iter()
+        .filter_map(|g| bad("exclude", g))
+        .collect();
+    out.extend(config.entities.keys().filter_map(|g| bad("entities", g)));
+    out
 }
 
 #[cfg(test)]
@@ -150,7 +264,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "until card RU"]
     fn history_section_parses() {
         let yaml = "history:\n  keep_raw: 30d\n  flush_interval: 10s\n  entities:\n    sensor.a:\n      min_interval: 5m\n      min_change: 0.5\n";
         let c: LarConfig = serde_saphyr::from_str(yaml).unwrap();
