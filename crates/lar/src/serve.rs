@@ -1,7 +1,7 @@
 //! `lar serve` and `lar check`: wires config, store, plugins, the runner and the API.
 //!
-//! Startup order: validate the config (including each plugin's offline setup), open the store,
-//! write the API token file, start plugins, the runner and the monitor, serve the API, print READY.
+//! Startup order: validate the config (including each plugin's offline setup), open the store and
+//! the history file, write the API token file, start plugins, the runner and the monitor, serve the API, print READY.
 //! Shutdown runs in reverse: monitor, runner, plugins, API, store; the token file goes last.
 
 use std::collections::BTreeSet;
@@ -23,6 +23,7 @@ use lar_core::{
     ActionDispatcher, Bus, Kv, KvError, StateMachine, StateReader, Supervisor, SupervisorDeps,
     SystemClock,
 };
+use lar_history::{HistoryHandle, HistoryReader, HistoryStore, RecorderDeps, Rules, Timings};
 use lar_platform::logfile::LogFile;
 use lar_plugin_api::{BoxFuture, Event, State};
 use lar_store::{Backend, Store, StoreHandle};
@@ -177,6 +178,18 @@ fn semantic_problems(config: &Config) -> Vec<String> {
                 .map(|p| format!("{}: {p}", prefix.display())),
         );
     }
+    let lar_yaml = config.dir.join("lar.yaml");
+    let mut history_problems = lar_config::history::validate(&config.lar.history);
+    if history_problems.is_empty()
+        && let Err(more) = Rules::from_config(&config.lar.history)
+    {
+        history_problems = more;
+    }
+    out.extend(
+        history_problems
+            .into_iter()
+            .map(|p| format!("{}: {p}", lar_yaml.display())),
+    );
     let (problems, known) = plugin_problems(config);
     out.extend(problems);
     if let Some(known) = known {
@@ -309,6 +322,12 @@ pub fn serve(
         Err(e) => return fail(format!("{}: {e:#}", store_path.display())),
     };
 
+    // The history file is opened here for the same reason as the store.
+    let history = match open_history(&config) {
+        Ok(h) => h,
+        Err(e) => return fail(e),
+    };
+
     // Written here, before the runtime exists, because it is file I/O. The guard deletes it when
     // `serve` returns, on every path.
     let token = Auth::generate_token();
@@ -324,7 +343,18 @@ pub fn serve(
         Ok(rt) => rt,
         Err(e) => return fail(format!("cannot start runtime: {e}")),
     };
-    let run = run(config, tz, store, saved, token, exit_when_ready, started);
+    let run = run(
+        config,
+        tz,
+        Stores {
+            store,
+            saved,
+            history,
+        },
+        token,
+        exit_when_ready,
+        started,
+    );
     match rt.block_on(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -375,11 +405,54 @@ fn open_store(path: &Path) -> anyhow::Result<(Box<dyn Store>, Vec<State>)> {
     Ok((store, saved))
 }
 
+/// The history file and its rules, opened before the runtime starts.
+type HistoryParts = Option<(Box<dyn HistoryStore>, Arc<Rules>)>;
+
+/// What `serve` opens before the runtime exists.
+struct Stores {
+    store: Box<dyn Store>,
+    saved: Vec<State>,
+    history: HistoryParts,
+}
+
+/// Opens `history.db` (path relative to the config dir) unless history is off or not compiled in.
+fn open_history(config: &Config) -> Result<HistoryParts, String> {
+    let h = &config.lar.history;
+    if !h.enabled {
+        return Ok(None);
+    }
+    open_history_file(config)
+}
+
+#[cfg(feature = "history")]
+fn open_history_file(config: &Config) -> Result<HistoryParts, String> {
+    let h = &config.lar.history;
+    let path = if h.path.is_relative() {
+        config.dir.join(&h.path)
+    } else {
+        h.path.clone()
+    };
+    let rules = Rules::from_config(h).map_err(|p| {
+        format!(
+            "{}: {}",
+            config.dir.join("lar.yaml").display(),
+            p.join("\n")
+        )
+    })?;
+    let store = lar_history::sqlite::SqliteHistory::open(&path)
+        .map_err(|e| format!("{}: cannot open the history file: {e}", path.display()))?;
+    Ok(Some((Box::new(store), Arc::new(rules))))
+}
+
+#[cfg(not(feature = "history"))]
+fn open_history_file(_config: &Config) -> Result<HistoryParts, String> {
+    Ok(None)
+}
+
 async fn run(
     config: Config,
     tz: jiff::tz::TimeZone,
-    store: Box<dyn Store>,
-    saved: Vec<State>,
+    stores: Stores,
     token: String,
     exit_when_ready: bool,
     started: Instant,
@@ -392,8 +465,36 @@ async fn run(
     let clock = Arc::new(SystemClock);
     let bus = Bus::new();
     let states = Arc::new(StateMachine::new(bus.clone(), clock.clone()));
+    let Stores {
+        store,
+        saved,
+        history,
+    } = stores;
     info!("restored {} saved state(s)", saved.len());
     states.restore(saved);
+
+    // The recorder subscribes inside `spawn`, so it too starts before any plugin can publish.
+    // Like the store subscriber it has its own token: it outlives the plugins.
+    let history_cancel = CancellationToken::new();
+    let (history_reader, recorder) = match history {
+        Some((hstore, rules)) => {
+            let handle = Arc::new(HistoryHandle::spawn(hstore, Arc::clone(&rules)));
+            let task = lar_history::spawn(RecorderDeps {
+                bus: bus.clone(),
+                states: Arc::clone(&states) as Arc<dyn StateReader>,
+                clock: clock.clone(),
+                sink: Arc::clone(&handle) as Arc<dyn lar_history::Sink>,
+                rules,
+                timings: Timings {
+                    flush_every: config.lar.history.flush_interval,
+                    ..Timings::default()
+                },
+                cancel: history_cancel.clone(),
+            });
+            (Some(handle as Arc<dyn HistoryReader>), Some(task))
+        }
+        None => (None, None),
+    };
 
     // Subscribed before the supervisor starts so no early change is missed. It has its own
     // token because it must outlive the plugins, which can still publish while shutting down.
@@ -471,6 +572,7 @@ async fn run(
                 registry,
                 runner: Arc::clone(runner),
                 config_dir: config.dir.clone(),
+                history: history_reader,
             });
             let router = lar_api::router(ApiState {
                 hub: Arc::new(hub),
@@ -521,8 +623,14 @@ async fn run(
         warn!("shutdown took longer than {SHUTDOWN_BUDGET:?}; giving up on stragglers");
     }
     store_cancel.cancel();
+    history_cancel.cancel();
     if tokio::time::timeout_at(deadline, subscriber).await.is_err() {
         warn!("store did not close in time");
+    }
+    if let Some(recorder) = recorder
+        && tokio::time::timeout_at(deadline, recorder).await.is_err()
+    {
+        warn!("history did not close in time");
     }
     // The runner's error is the root cause when both failed.
     match (runner, api_error) {
