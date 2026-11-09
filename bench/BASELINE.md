@@ -170,3 +170,21 @@ The binary grew 4.8 %, above the ratchet's 3 %, so `budgets.toml`'s `aarch64-app
 **Code size** (`cargo bloat --profile bloat --crates`, `.text`): `lar_plugin_dyson` 101.5 KiB (96.0 KiB in the size run) and `lar_mqtt` 24.3 KiB, about 126 KiB together, or 3.2 % of the 3.9 MiB `.text`. Most of the +266 KB binary growth is these two crates plus the Dyson entity, config and schema code.
 
 **`rumqttc` comparison: not done.** The plan's scratch-crate build needs network access and a large build on a shared 8 GB machine, so it was skipped. For scale, D15 expected `rumqttc` to add `flume`, `log`, `fixedbitset` and `tokio-stream` on top of its own code; `lar-mqtt` costs 24 KiB and no new crates.
+
+## Phase 2, wave 5: the live config with the real Dysons and Home Connect
+
+*Measured 2026-11-08 18:21–18:32 PST on the same Mac mini, nothing else building, HAOS VM running, Lar's service stopped for the run. `cargo xtask idle --duration 10m --config "~/Library/Application Support/Lar"`, `release` profile, the 5.82 MB Phase 2 binary. Raw results: [`results/phase2/20261109T023258Z-…-idle.json`](results/phase2/20261109T023258Z-jimMini-aarch64-apple-darwin-release-idle.json), with its samples CSV.*
+
+**Workload:** Jim's production config after the Dyson import: `dyson` holding MQTT connections to both real 455s (environment polls every 30 s), `home_connect` with its event stream open over TLS, `ntfy` publish-only, the midnight automation, the monitor, the API and web UI, and the SQLite store. Both Dysons connected and the dishwasher was found within 1 s of startup; no warnings or reconnects during the run. `wakeup.yaml` and `bedtime_heaters.yaml` were not loaded yet; they add no connections.
+
+| Metric | Live, Phase 2 | Live, Phase 1 (Home Connect only) | §3 target | Verdict |
+|---|---|---|---|---|
+| Idle RSS p50 / max / last (10 min) | **7.09 / 14.73 / 7.09 MB** | 8.47 / 11.26 / 8.01 MB | ≤ 20 MB | Under, with 5.3 MB to spare at the peak |
+| Physical footprint | 4.98 MB | 4.34 MB | n/a | |
+| Idle CPU | **0.038 %** of one core | 0.003 % | < 0.5 % | Under |
+| Threads | 3 | 3 | n/a | |
+| Wakeups (macOS sampler) | 0.0 per min | 0.0 per min | n/a | |
+| Graceful shutdown | 91 ms | 22 ms | n/a | |
+
+The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator and TLS buffers that come and go rather than by the Dyson plugin. The higher peak and CPU fit the two extra connections and their 30 s polls. The shutdown time includes sending MQTT DISCONNECT to both Dysons.
+

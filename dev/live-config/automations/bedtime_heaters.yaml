@@ -1,0 +1,46 @@
+id: bedtime_heaters
+alias: Bedtime heaters
+description: >-
+  Turn Evelyn's Dyson on with night mode at bedtime. Ported from the heater steps of HA's
+  "Bedtime" (phase-2-plan.md section 2.1); HA keeps its light steps.
+triggers:
+  - trigger: time
+    at: "19:30:00"
+actions:
+  # Fresh state first. A failure only leaves the confirm step below less to go on.
+  - action: dyson.refresh
+    continue_on_error: true
+  # The fan must be on before night mode: a 455 ignores night mode while it is off
+  # (phase-2-plan.md section 2.2.1).
+  - repeat:
+      sequence:
+        - action: fan.turn_on
+          target:
+            entity_id: fan.evelyn
+          continue_on_error: true
+        - wait_template: "{{ is_state('fan.evelyn', 'on') }}"
+          timeout: "00:00:30"
+        - action: switch.turn_on
+          target:
+            entity_id: switch.evelyn_night_mode
+          continue_on_error: true
+        - wait_template: "{{ is_state('switch.evelyn_night_mode', 'on') }}"
+          timeout: "00:00:30"
+      until: >-
+        {{ (is_state('fan.evelyn', 'on') and is_state('switch.evelyn_night_mode', 'on'))
+           or repeat.index >= 3 }}
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not (is_state('fan.evelyn', 'on') and is_state('switch.evelyn_night_mode', 'on')) }}
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "Evelyn's heater not ready"
+          message: >-
+            Bedtime couldn't turn Evelyn's Dyson on in night mode.
+            Fan: {{ states('fan.evelyn') }}, night mode: {{ states('switch.evelyn_night_mode') }}.
+          priority: 4
+          tags: [warning]
+mode: single
