@@ -121,6 +121,12 @@ fn parse_samples() {
     assert_eq!(Sample::parse("+5"), Sample::Float(5.0));
     assert_eq!(Sample::parse(".5"), Sample::Float(0.5));
     assert_eq!(Sample::parse("5."), Sample::Float(5.0));
+    for z in ["-0", "-0.0"] {
+        let Sample::Float(f) = Sample::parse(z) else {
+            panic!("{z}")
+        };
+        assert_eq!(f.to_bits(), (-0.0f64).to_bits(), "{z}");
+    }
     for s in [
         "inf",
         "NaN",
@@ -148,6 +154,7 @@ fn value_is_exact() {
 fn random_sample(r: &mut Rng) -> Sample {
     match r.next() % 8 {
         0 => Sample::Gap,
+        4 => Sample::parse("-0.0"),
         1 | 2 => {
             let f = f64::from_bits(r.next());
             Sample::Float(if f.is_finite() { f } else { 0.5 })

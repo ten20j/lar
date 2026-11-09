@@ -49,6 +49,10 @@ impl Sample {
                         }
                     }
                 }
+                if ok && neg && m == 0 {
+                    // Dec has no negative zero; the float escape keeps the sign bit.
+                    return Sample::Float(-0.0);
+                }
                 if ok {
                     return Sample::Dec {
                         mantissa: if neg { -m } else { m },
