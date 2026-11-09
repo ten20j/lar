@@ -217,7 +217,7 @@ fn wait_product(mock: &MockDyson, key: &str, want: &str) {
 
 fn both_heating(api: &Api) -> bool {
     api.state("climate.office").as_deref() == Some("heat")
-        && api.state("climate.evelyn_s_room").as_deref() == Some("heat")
+        && api.state("climate.evelyn").as_deref() == Some("heat")
 }
 
 /// CI measures footprint with the same Wakeup as production, so the copies must not drift.
@@ -265,7 +265,7 @@ fn wakeup_and_dyson_entities_through_the_real_binary() {
         &d.join("secrets.yaml"),
         &format!(
             "home_connect_client_id: e2e-client\nhome_connect_client_secret: {}\nntfy_topic: lar-e2e-dyson\n\
-             dyson_evelyn_s_room_credential: {EVELYN_CREDENTIAL}\ndyson_office_credential: {OFFICE_CREDENTIAL}\n",
+             dyson_evelyn_credential: {EVELYN_CREDENTIAL}\ndyson_office_credential: {OFFICE_CREDENTIAL}\n",
             "ef".repeat(32)
         ),
     );
@@ -308,10 +308,7 @@ fn wakeup_and_dyson_entities_through_the_real_binary() {
     };
     wait_until("both Dysons connected", 20, || {
         api.state("binary_sensor.office_connected").as_deref() == Some("on")
-            && api
-                .state("binary_sensor.evelyn_s_room_connected")
-                .as_deref()
-                == Some("on")
+            && api.state("binary_sensor.evelyn_connected").as_deref() == Some("on")
             && both_heating(&api)
     });
 
@@ -354,7 +351,7 @@ fn wakeup_and_dyson_entities_through_the_real_binary() {
 
     // 6. The web UI's entity control.
     let status = api.post_form(
-        "/ui/entities/climate.evelyn_s_room/call",
+        "/ui/entities/climate.evelyn/call",
         "action=climate.set_hvac_mode&v=off",
     );
     assert_eq!(status, reqwest::StatusCode::SEE_OTHER);
@@ -397,7 +394,7 @@ fn wakeup_and_dyson_entities_through_the_real_binary() {
         .unwrap();
     let message = alert["message"].as_str().unwrap();
     assert!(message.contains("office: heat"), "{message}");
-    assert!(message.contains("Evelyn's room: off"), "{message}");
+    assert!(message.contains("Evelyn: off"), "{message}");
     assert_eq!(alert["topic"], "lar-e2e-dyson", "{sent:#?}");
     office.handle.ignore_state_set(false);
 

@@ -13,24 +13,24 @@ actions:
         - action: climate.set_hvac_mode
           target:
             entity_id:
-              - climate.evelyn_s_room
+              - climate.evelyn
               - climate.office
           data:
             hvac_mode: "off"
           continue_on_error: true
         # D18: "off" or "cool" confirms it; "unavailable" doesn't.
         - wait_template: >-
-            {{ states('climate.evelyn_s_room') in ['off', 'cool']
+            {{ states('climate.evelyn') in ['off', 'cool']
                and states('climate.office') in ['off', 'cool'] }}
           timeout: "00:00:30"
       until: >-
-        {{ (states('climate.evelyn_s_room') in ['off', 'cool']
+        {{ (states('climate.evelyn') in ['off', 'cool']
             and states('climate.office') in ['off', 'cool'])
            or repeat.index >= 3 }}
   - if:
       - condition: template
         value_template: >-
-          {{ not (states('climate.evelyn_s_room') in ['off', 'cool']
+          {{ not (states('climate.evelyn') in ['off', 'cool']
                   and states('climate.office') in ['off', 'cool']) }}
     then:
       - action: notify.ntfy
@@ -38,7 +38,7 @@ actions:
         data:
           title: "🔥 Heater still on"
           message: >-
-            Wakeup couldn't turn the heaters off. Evelyn's room: {{ states('climate.evelyn_s_room') }},
+            Wakeup couldn't turn the heaters off. Evelyn: {{ states('climate.evelyn') }},
             office: {{ states('climate.office') }}.
           priority: 4
           tags: [warning]

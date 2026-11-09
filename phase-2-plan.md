@@ -52,12 +52,54 @@ What the main plan says (§4.2): **Wakeup at 06:45 turns both heaters off**; **B
 
 Not read for this draft: the exact YAML of Wakeup and Bedtime, the Dyson device names, and HA's Dyson entity ids. **Wave 0 step L0.1 records them here** before card G starts:
 
+**Recorded by L0.1 on 2026-11-08** (read through HA's REST and WebSocket APIs; device steps rewritten with entity ids):
+
 ```yaml
-# automation: Wakeup    (L0.1 pastes it here, device steps rewritten with entity ids)
-# automation: Bedtime   (L0.1 pastes it here; only the heater steps move)
+# automation.turn_off_heaters, shown as "Wakeup" (config alias "Turn off heaters"), id 1764821868809
+triggers:
+  - trigger: time
+    at: "06:45:00"
+    weekday: [sun, mon, tue, wed, thu, fri, sat]
+conditions: []
+actions:
+  - action: fan.turn_off            # device action on fan.evelyn
+    target: { entity_id: fan.evelyn }
+  - action: fan.turn_off            # device action on fan.office
+    target: { entity_id: fan.office }
+mode: single
+
+# automation.bedtime, "Bedtime", id 1764905600490
+triggers:
+  - trigger: time
+    at: "19:30:00"
+    weekday: [sun, mon, tue, wed, thu, fri, sat]
+conditions:
+  - condition: state                # disabled in HA
+    entity_id: binary_sensor.adult_is_home
+    state: "on"
+    enabled: false
+actions:
+  - action: fan.turn_on             # heater step: Evelyn's Dyson on
+    target: { entity_id: fan.evelyn }
+  - action: cover.close_cover       # disabled in HA
+    target: { entity_id: cover.evelyn_shade }
+    enabled: false
+  - action: light.turn_on
+    target: { entity_id: light.evelyn }
+    data: { brightness_pct: 1 }
+  - action: switch.turn_on          # heater step: Evelyn's night mode on
+    target: { entity_id: switch.evelyn_night_mode }
+  - action: light.turn_on
+    target: { entity_id: light.night }
+    data: { brightness_pct: 1 }
+mode: single
 ```
 
-This plan assumes the device names are **"Evelyn's Room"** and **"Office"**, which give `climate.evelyn_s_room` and `climate.office`. If L0.1 finds other names, the orchestrator replaces the ids in §5.8 before G starts.
+- **The Dysons:** two `dyson_local` devices, both model `455`. Their device names are **"Evelyn"** and **"Office"**, each renamed "Heater" by the user. So the ids are `climate.evelyn`, `fan.evelyn`, `switch.evelyn_night_mode`, `sensor.evelyn_temperature`, and the same with `office`. Lar's device names are therefore `Evelyn` and `Office`, which give the same ids. §5.8 and `wakeup.yaml` were patched from the guessed `climate.evelyn_s_room`.
+- **Wakeup turns the devices off** (`fan.turn_off`, which is `fmod OFF`), not just the heat. Lar's `climate.set_hvac_mode: off` sends the same `fmod OFF` (§5.4), so §5.8 keeps it; its confirm step still accepts `cool` (D18).
+- **Bedtime's heater steps** are only Evelyn's: `fan.turn_on` (fan on, keeping its last heat mode) and night mode on. They don't turn heat on explicitly, so §11 step 6's `bedtime_heaters.yaml` needs no heat confirm. A simple confirm that `fan.evelyn` is `on` is enough.
+- **"Close shade if room cool"** triggers on `climate.evelyn`'s `current_temperature` dropping below 68 (°F) and closes `cover.evelyn_shade` (Lutron Caséta). It stays on HA until Phase 4.
+- At reading time, `sensor.office_temperature` and `sensor.office_humidity` were `unknown` (Office's continuous monitoring is off), while Evelyn's read 69.2 °F and 66 %. Lar's `unknown` with `dyson_value` (§5.4) covers that.
 
 ### 2.2 The Dyson 455 protocol
 
@@ -118,7 +160,7 @@ Sources, read for protocol facts only (no code copied): **libdyson** (Apache-2.0
 2. Does a 455 accept a **second connection** while HA's is open? Does a new connection kick HA's?
 3. Real `CURRENT-STATE`, `STATE-CHANGE` and environment payloads from Jim's devices, saved as test fixtures.
 4. Do HA's `dyson_local` entries have hosts?
-5. HA's Wakeup and Bedtime YAML (§2.1).
+5. HA's Wakeup and Bedtime YAML (§2.1). **Done 2026-11-08:** recorded in §2.1; ids are `climate.evelyn` and `climate.office`.
 
 ---
 
@@ -615,7 +657,7 @@ pub fn render(devices: &[ImportedDevice], unit: TemperatureUnit, source: &str, t
 
 ### 5.8 The Lar version of Wakeup (G writes it; G and E test it)
 
-`dev/live-config/automations/wakeup.yaml`. **The heater action and entity ids are this plan's best guess; L0.1 confirms them against HA's automation, and the orchestrator patches this block before G starts if they differ.**
+`dev/live-config/automations/wakeup.yaml`. **Ids confirmed by L0.1 on 2026-11-08** (§2.1). HA's version uses `fan.turn_off`; `climate.set_hvac_mode: off` sends the same `fmod OFF`.
 
 ```yaml
 id: wakeup
@@ -633,24 +675,24 @@ actions:
         - action: climate.set_hvac_mode
           target:
             entity_id:
-              - climate.evelyn_s_room
+              - climate.evelyn
               - climate.office
           data:
             hvac_mode: "off"
           continue_on_error: true
         # D18: "off" or "cool" confirms it; "unavailable" doesn't.
         - wait_template: >-
-            {{ states('climate.evelyn_s_room') in ['off', 'cool']
+            {{ states('climate.evelyn') in ['off', 'cool']
                and states('climate.office') in ['off', 'cool'] }}
           timeout: "00:00:30"
       until: >-
-        {{ (states('climate.evelyn_s_room') in ['off', 'cool']
+        {{ (states('climate.evelyn') in ['off', 'cool']
             and states('climate.office') in ['off', 'cool'])
            or repeat.index >= 3 }}
   - if:
       - condition: template
         value_template: >-
-          {{ not (states('climate.evelyn_s_room') in ['off', 'cool']
+          {{ not (states('climate.evelyn') in ['off', 'cool']
                   and states('climate.office') in ['off', 'cool']) }}
     then:
       - action: notify.ntfy
@@ -658,7 +700,7 @@ actions:
         data:
           title: "🔥 Heater still on"
           message: >-
-            Wakeup couldn't turn the heaters off. Evelyn's room: {{ states('climate.evelyn_s_room') }},
+            Wakeup couldn't turn the heaters off. Evelyn: {{ states('climate.evelyn') }},
             office: {{ states('climate.office') }}.
           priority: 4
           tags: [warning]
@@ -667,7 +709,7 @@ mode: single
 
 Worst case, the run takes about 2¼ minutes: one refresh, then three attempts of at most 10 s (connect on demand) plus 30 s (the wait). That's main plan §4.2's "within 2 min", give or take one attempt.
 
-Bedtime's heater steps are written in wave 5 (§11 step 6) as `bedtime_heaters.yaml`, from what L0.1 records, using the same confirm pattern if they turn heat on.
+Bedtime's heater steps are written in wave 5 (§11 step 6) as `bedtime_heaters.yaml`, from what L0.1 recorded in §2.1: `fan.turn_on` and night mode on for `evelyn` only, at 19:30.
 
 ---
 
@@ -957,7 +999,7 @@ No Lar code. Nothing here turns a heater on or off.
   3. Start the real binary; wait for `READY`.
   4. `lar states office` lists `climate.office` as `heat`.
   5. `lar call climate.set_hvac_mode --target climate.office --data '{"hvac_mode":"cool"}'` exits 0, and the office mock has `hmod OFF`. Put it back to heat with `climate.set_hvac_mode heat`.
-  6. `POST /ui/entities/climate.evelyn_s_room/call` with the API token and `action=climate.set_hvac_mode`, `v=off` → 303, and that mock has `fmod OFF`.
+  6. `POST /ui/entities/climate.evelyn/call` with the API token and `action=climate.set_hvac_mode`, `v=off` → 303, and that mock has `fmod OFF`.
   7. Reset both mocks to heating. `lar run wakeup` exits 0; both mocks got a `STATE-SET`; ntfy got only the monitor's report.
   8. Reset, set the office mock to `ignore_state_set(true)`, and `lar run wakeup` again: ntfy got "🔥 Heater still on" with `office: heat`.
   9. `drop_clients()` on one mock: `binary_sensor.office_connected` goes `off`, then back `on` within 5 s.
@@ -1051,7 +1093,7 @@ Each step is small; stop and fix anything that surprises. Nothing turns a heater
 **2026-11-08: waves 0–4 merged on `main`** (F0, MQ1, DM, U, MQ2, MD, IM, CS, G, IC, DC, E; Sonnet agents in worktrees, at most 3 at once). Whole workspace: fmt, clippy `-D warnings`, `cargo deny check` clean; `cargo test --workspace --all-features --no-fail-fast` 710 passed, 6 ignored.
 
 Decisions and deviations the orchestrator accepted:
-- **L0 has not run.** §5.8 uses the guessed ids `climate.evelyn_s_room` / `climate.office`; the MQTT default stays 3.1; no fixtures in `plugins/dyson/tests/fixtures/` yet (DM's fixture test passes when the directory is missing). L0.1–L0.4 must run before wave 5, and §5.8 / `dev/{live,ci}-config/automations/wakeup.yaml` patched if HA's names differ.
+- **L0.1 ran on 2026-11-08** (§2.1): the ids are `climate.evelyn` / `climate.office`, and §5.8, both `wakeup.yaml` copies, both `dyson.yaml` files and the tests were patched. L0.2–L0.4 had not run yet: the MQTT default stays 3.1; no fixtures in `plugins/dyson/tests/fixtures/` yet (DM's fixture test passes when the directory is missing). L0.1–L0.4 must run before wave 5, and §5.8 / `dev/{live,ci}-config/automations/wakeup.yaml` patched if HA's names differ.
 - F0: `--host` is one repeated flag for both import forms; "exactly one `--host` with `--wifi-ssid`" is checked at runtime by IC.
 - DM: `render` has no host parameter, so DC adds the `host` attribute on `binary_sensor.<p>_connected` after rendering. An unsupported action's error is `<entity id>: <role label> does not support <action>`.
 - IM's duplicated serial/product-type helpers were folded into `config.rs` (`pub(crate)`).

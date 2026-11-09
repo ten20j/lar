@@ -51,7 +51,7 @@ const OFFICE_CREDENTIAL: &str = "live-office-credential";
 fn fake_secrets(client_id: &str, secret_byte: &str, topic: &str) -> String {
     format!(
         "home_connect_client_id: {client_id}\nhome_connect_client_secret: {}\nntfy_topic: {topic}\n\
-         dyson_evelyn_s_room_credential: {EVELYN_CREDENTIAL}\ndyson_office_credential: {OFFICE_CREDENTIAL}\n",
+         dyson_evelyn_credential: {EVELYN_CREDENTIAL}\ndyson_office_credential: {OFFICE_CREDENTIAL}\n",
         secret_byte.repeat(32)
     )
 }

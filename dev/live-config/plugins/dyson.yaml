@@ -3,9 +3,9 @@
 # `lar import dyson` fills in the real ones.
 temperature_unit: fahrenheit
 devices:
-  - name: "Evelyn's Room"
+  - name: "Evelyn"
     serial: "AB1-US-ABC1234A"
-    credential: !secret dyson_evelyn_s_room_credential
+    credential: !secret dyson_evelyn_credential
     product_type: "455"
     host: "192.0.2.10"
   - name: "Office"

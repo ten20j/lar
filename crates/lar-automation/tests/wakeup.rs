@@ -21,7 +21,7 @@ use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-const EVELYN: &str = "climate.evelyn_s_room";
+const EVELYN: &str = "climate.evelyn";
 const OFFICE: &str = "climate.office";
 
 fn load() -> Vec<Automation> {
@@ -347,11 +347,7 @@ async fn s4_office_ignores_every_command() {
     assert_eq!(alerts.len(), 1, "{alerts:?}");
     assert_eq!(alerts[0].0, "🔥 Heater still on");
     assert!(alerts[0].1.contains("office: heat"), "{}", alerts[0].1);
-    assert!(
-        alerts[0].1.contains("Evelyn's room: off"),
-        "{}",
-        alerts[0].1
-    );
+    assert!(alerts[0].1.contains("Evelyn: off"), "{}", alerts[0].1);
     let first_set = rig.house.times_of("set_hvac_mode")[0];
     assert!(rig.house.times_of("notify")[0] - first_set >= Duration::from_secs(90));
 }
