@@ -548,8 +548,7 @@ fn service_inner(client: &ClientArgs, action: ServiceAction) -> Result<(), Fail>
 }
 
 /// `lar history`: an entity's recorded readings or statistics from the running hub
-/// (Phase 3 plan section 5.12). Card CL fills this in.
-#[allow(unused_variables)] // card CL
+/// (Phase 3 plan section 5.12).
 pub fn history(
     client: &ClientArgs,
     entity_id: &str,
@@ -558,5 +557,229 @@ pub fn history(
     csv: bool,
     stats: Option<StatsArg>,
 ) -> ExitCode {
-    todo!("card CL")
+    let now = jiff::Timestamp::now();
+    // Bad arguments are a usage error whether or not Lar is up, so they are checked first.
+    let range = parse_range(since, until, now);
+    finish(range.and_then(|(start, end)| {
+        let hub = connect(client)?;
+        block_on(history_inner(hub, entity_id, start, end, csv, stats))
+    }))
+}
+
+/// The range asked for: `--since` (default 24h ago) and `--until` (default now).
+fn parse_range(
+    since: Option<&str>,
+    until: Option<&str>,
+    now: jiff::Timestamp,
+) -> Result<(jiff::Timestamp, jiff::Timestamp), Fail> {
+    let start = match since {
+        None => now - jiff::SignedDuration::from_hours(24),
+        Some(s) => parse_since(s, now)?,
+    };
+    let end = match until {
+        None => now,
+        Some(u) => u.parse::<jiff::Timestamp>().map_err(|_| {
+            Fail::Failed(format!(
+                "bad --until {u:?}: use an RFC 3339 time such as 2026-11-08T00:00:00Z"
+            ))
+        })?,
+    };
+    if end < start {
+        return Err(Fail::Failed("--until is before --since".into()));
+    }
+    Ok((start, end))
+}
+
+/// `<n>m|h|d|w` ago, or an RFC 3339 time.
+fn parse_since(text: &str, now: jiff::Timestamp) -> Result<jiff::Timestamp, Fail> {
+    let bad = || {
+        Fail::Failed(format!(
+            "bad --since {text:?}: use a span such as 90m, 2h, 7d or 2w, or an RFC 3339 time such as 2026-11-08T00:00:00Z"
+        ))
+    };
+    if let Some(unit) = text.chars().last().filter(|c| "mhdw".contains(*c)) {
+        let digits = &text[..text.len() - 1];
+        if let Ok(n) = digits.parse::<i64>() {
+            let secs_per = match unit {
+                'm' => 60,
+                'h' => 3600,
+                'd' => 86_400,
+                _ => 604_800,
+            };
+            let secs = n.checked_mul(secs_per).ok_or_else(bad)?;
+            // Ten years is far beyond any retention, and keeps the arithmetic in range.
+            if n < 0 || secs > 10 * 366 * 86_400 {
+                return Err(bad());
+            }
+            return Ok(now - jiff::SignedDuration::from_secs(secs));
+        }
+    }
+    text.parse::<jiff::Timestamp>().map_err(|_| bad())
+}
+
+async fn history_inner(
+    hub: Hub,
+    entity_id: &str,
+    start: jiff::Timestamp,
+    end: jiff::Timestamp,
+    csv: bool,
+    stats: Option<StatsArg>,
+) -> Result<(), Fail> {
+    let tz = jiff::tz::TimeZone::system();
+    let id = encode_segment(entity_id);
+    let (from, to) = (
+        encode_segment(&start.to_string()),
+        encode_segment(&end.to_string()),
+    );
+    let out = if let Some(period) = stats {
+        let period = match period {
+            StatsArg::FiveMinute => "5minute",
+            StatsArg::Hour => "hour",
+        };
+        let answer = hub
+            .get_json(&format!(
+                "/api/lar/statistics?statistic_id={id}&period={period}&start_time={from}&end_time={to}"
+            ))
+            .await?;
+        let rows = answer
+            .get(entity_id)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        format_stats(rows, csv, &tz)
+    } else {
+        let answer = hub
+            .get_json(&format!(
+                "/api/history/period/{from}?filter_entity_id={id}&end_time={to}&minimal_response"
+            ))
+            .await?;
+        let rows = answer
+            .as_array()
+            .and_then(|lists| lists.first())
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        format_readings(rows, csv, &tz)
+    };
+    match out {
+        Some(text) => {
+            print!("{text}");
+            Ok(())
+        }
+        None => Err(Fail::Failed(format!(
+            "no history for {entity_id} in that range"
+        ))),
+    }
+}
+
+/// A CSV field, quoted when it holds a comma, a quote or a line break.
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_owned()
+    }
+}
+
+/// `2h 3m`, `5m` or `40s`: how long a state lasted.
+fn format_span(secs: i64) -> String {
+    let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
+    if d > 0 {
+        format!("{d}d {h}h")
+    } else if h > 0 {
+        format!("{h}h {m}m")
+    } else if m > 0 {
+        format!("{m}m")
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// The table or CSV of readings, oldest first; `None` without rows.
+fn format_readings(rows: &[Value], csv: bool, tz: &jiff::tz::TimeZone) -> Option<String> {
+    let items: Vec<(jiff::Timestamp, &str)> = rows
+        .iter()
+        .filter_map(|r| Some((text(r, "last_changed")?.parse().ok()?, text(r, "state")?)))
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let unit = rows
+        .first()
+        .and_then(|r| r.get("attributes"))
+        .and_then(|a| text(a, "unit_of_measurement"))
+        .unwrap_or("");
+    let mut out = String::new();
+    if csv {
+        out.push_str("time,state\n");
+        for (at, state) in &items {
+            let _ = writeln!(out, "{at},{}", csv_field(state));
+        }
+        return Some(out);
+    }
+    let width = items
+        .iter()
+        .map(|(_, s)| s.chars().count() + if is_number(s) { unit_len(unit) } else { 0 })
+        .max()
+        .unwrap_or(0);
+    for (i, (at, state)) in items.iter().enumerate() {
+        let local = at.to_zoned(tz.clone()).strftime("%Y-%m-%d %H:%M:%S");
+        if is_number(state) {
+            let shown = if unit.is_empty() {
+                (*state).to_owned()
+            } else {
+                format!("{state} {unit}")
+            };
+            let _ = writeln!(out, "{local}  {shown}");
+        } else {
+            let lasted = match items.get(i + 1) {
+                Some((next, _)) => {
+                    format!("for {}", format_span(next.as_second() - at.as_second()))
+                }
+                None => "still".to_owned(),
+            };
+            let _ = writeln!(out, "{local}  {state:width$}  {lasted}");
+        }
+    }
+    Some(out)
+}
+
+fn is_number(s: &str) -> bool {
+    s.parse::<f64>().is_ok()
+}
+
+/// The width a unit adds to a number: a space and the unit.
+fn unit_len(unit: &str) -> usize {
+    if unit.is_empty() {
+        0
+    } else {
+        unit.chars().count() + 1
+    }
+}
+
+/// Statistics rows (start, mean, min, max); `None` without rows.
+fn format_stats(rows: &[Value], csv: bool, tz: &jiff::tz::TimeZone) -> Option<String> {
+    let mut out = String::new();
+    if rows.is_empty() {
+        return None;
+    }
+    if csv {
+        out.push_str("start,mean,min,max\n");
+    }
+    for r in rows {
+        let ms = r.get("start").and_then(Value::as_i64)?;
+        let at = jiff::Timestamp::from_millisecond(ms).ok()?;
+        let n = |k: &str| r.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
+        if csv {
+            let _ = writeln!(out, "{at},{:.2},{:.2},{:.2}", n("mean"), n("min"), n("max"));
+        } else {
+            let local = at.to_zoned(tz.clone()).strftime("%Y-%m-%d %H:%M:%S");
+            let _ = writeln!(
+                out,
+                "{local}  {:>9.2}  {:>9.2}  {:>9.2}",
+                n("mean"),
+                n("min"),
+                n("max")
+            );
+        }
+    }
+    Some(out)
 }
