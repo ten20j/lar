@@ -1,6 +1,6 @@
 # Lar Phase 3: implementation plan (history and statistics)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: not started. See §15.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: agent waves 0–4 merged on local `main` 2026-11-08/09; L0 and wave 5 open. See §15.*
 
 ---
 
@@ -1031,4 +1031,33 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 
 ## 15. Progress log
 
-Nothing yet.
+**2026-11-08/09: agent waves 0–4 merged on local `main`** (not pushed). F0, then CO, RU, RE, CH, SW, WR, SR, SV, AP, WI, UI, CL, HI and E, each a Sonnet worktree agent, reviewed and merged in that order. After the last merge: `cargo fmt`, `cargo clippy --workspace --all-targets --all-features -D warnings` and `cargo deny check` are clean, and `cargo test --workspace --all-features` passes 883 tests with 0 failures (6 ignored are the existing live tests).
+
+**L0 not done.** The Home Assistant VM was down (192.168.68.55: host down), so there are no Dyson change rates and no `tests/fixtures/dyson-7d.csv`. CO's real-data size test skips until the fixture lands. E's soak run used a change on every reading (worst case) instead.
+
+**Changes and decisions made while merging:**
+- **Plan errors fixed.** AP's card had the wrong epoch ms for 2026-11-08 (corrected to `1794096000000`). SR's card expected `Points` for 24 h of 30 s readings, but that is 2,880 readings, so D37 gives `Buckets`; SR tests 1 h, 10 h and 30 d instead.
+- **D37 refined.** The raw window reaches back to any start until something older than the raw readings exists (a purge or an import). Without this, a new install's default 24 h chart, and §11 step 2's first look, showed hourly rows. The rule is in `sqlite/read.rs`'s `chart`, and `pipeline.rs` checks it.
+- **CO:** `"-0"` parses as `Float(-0.0)`, so negative zero round-trips bit for bit (D30). Synthetic size: 4.02 bytes per reading.
+- **RE** classifies numbers with `codec::Sample::parse` (it started with a stand-in while CO ran).
+- **Accepted outside-card edits.** UI made the private `entity_page` async and gave it the page's query settings. HI added `rusqlite` (already a workspace crate) as a dev-dependency of `lar`. WI put the `lar check` history problems into `semantic_problems`, so `lar serve` also refuses a bad `history:` section.
+- **SW and SR** use `prepare`, not `prepare_cached`, because rusqlite's cache feature isn't enabled. That could be a later optimisation.
+
+**WI crash test** (debug, `--iterations 100`): 0 failures, 48,928 acknowledged batches, `integrity_check` `ok` every time.
+
+**E's measurements.** Details are in `bench/BASELINE.md` Phase 3; the HA VM was down during them.
+
+| | Measured | Plan (§2.3 / §1.1) |
+|---|---|---|
+| Binary | 6.19 MB (+6.3 %) | ratchet raised in `budgets.toml` |
+| Physical footprint, history on vs off | +0.64 MB | under 1 MB |
+| Startup to READY, p50 | 133 ms both ways | — |
+| Raw blocks, bytes per reading | 4.0 (4.8 with pages) | ~3 |
+| 200 series, every reading a change: growth | ~3.0 MB/day after day 10, ~1.1 GB/yr | ~670 MB/yr |
+| 200 series: WAL per 30 s batch | 8 pages | 2–3 |
+| 200 series: WAL per hourly pack | ~1,400 pages; ~237 MB/day of WAL | ~600 pages; ~80 MB/day |
+| 2 Dysons (8 series), worst case | 0.24 MB/day | ~35 MB/yr |
+
+**Open: write volume is about 3× the estimate**, from the `series` row updates per batch and the pack rewriting blocks and statistics. It is fine for the Mac and for the two Dysons, but worth a look before a Pi with an SD card.
+
+**Next:** L0 once HA is back (change rates and the fixture, then rerun CO's `size_real`), then wave 5 (§11) with Jim.
