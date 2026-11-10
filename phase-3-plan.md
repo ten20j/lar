@@ -1,6 +1,6 @@
 # Lar Phase 3: implementation plan (history and statistics)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: agent waves 0–4 merged on local `main` 2026-11-08/09; L0 and wave 5 open. See §15.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: agent waves 0–4 merged; wave 5 started 2026-11-09 (service upgraded, history recording); L0 open. See §15.*
 
 ---
 
@@ -1060,4 +1060,14 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 
 **Open: write volume is about 3× the estimate**, from the `series` row updates per batch and the pack rewriting blocks and statistics. It is fine for the Mac and for the two Dysons, but worth a look before a Pi with an SD card.
 
-**Next:** L0 once HA is back (change rates and the fixture, then rerun CO's `size_real`), then wave 5 (§11) with Jim.
+**2026-11-09, wave 5:**
+- **Step 1 (upgrade), 17:17.** The release build first failed: the Xcode license prompt was back, and Jim accepted it. `lar check` passed on the live config. `lar service install` failed with "Bootstrap failed: 5" again, and a plain `launchctl bootstrap` brought the service back.
+- **Local Network permission.** The new binary lost it, so the Dysons failed with "No route to host" (os error 65). Jim re-allowed `lar`, and after a `launchctl kickstart -k` both Dysons connected. The later redeploy (below) did not need the permission again.
+- **Bug found live, fixed and redeployed at 17:38.** Disconnected Dyson sensors report `unavailable` with no unit or `state_class`. The recorder classified those as text, so every disconnect started a second series for the entity and cut its statistics window (27 → 35 series in 20 minutes). Now an `unavailable`/`unknown` state stays a gap in the entity's current series, and counts as a gap in its statistics. Before an entity's first real state, it records nothing. Tests t19 and t20 in `tests/recorder.rs` cover it. The 20-minute-old `history.db` was deleted at the redeploy. Since then there is one series per entity (21).
+- **First check after the redeploy:** `lar history` and the status page (127.7 kB, 21 series, no write errors) answer, and the entity page has its SVG.
+- **Step 5 (crash test, release, scratch file):** 100 iterations, 0 failures, 108,545 acknowledged batches, `integrity_check` `ok` every time. Took 1 min 43 s.
+- **Still to do:**
+  - steps 2–4 and 6, after 18:40, 19:40 and 20:40;
+  - step 7, which needs HA's VM back;
+  - the week of growth (step 8) and the main-plan write-back (step 9);
+  - L0 once HA is back: change rates and the fixture, then rerun CO's `size_real`.
