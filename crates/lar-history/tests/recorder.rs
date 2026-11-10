@@ -463,3 +463,35 @@ fn t18_no_state_class_means_no_statistics() {
     assert_eq!(ops.len(), 2);
     assert!(ops.iter().all(|o| matches!(o, Op::Reading { .. })));
 }
+
+/// A device that drops off sends `unavailable` without its unit or `state_class`: it stays a gap
+/// in the numeric series, and the statistics window counts it as a gap.
+#[test]
+fn t19_unavailable_without_attributes_stays_in_the_numeric_series() {
+    let mut r = rules(0, 0.0);
+    let mut ops = r.start(at(0), &[temp("20", 0)]);
+    ops.extend(r.on_change(&st("sensor.t", "unavailable", json!({}), 60)));
+    ops.extend(r.on_change(&temp("22", 240)));
+    ops.extend(r.tick(at(300)));
+    assert_eq!(
+        ops,
+        vec![
+            reading("°C", 0, Some("20")),
+            reading("°C", 60, None),
+            reading("°C", 240, Some("22")),
+            stat("°C", 0, 21.0, 20.0, 22.0, 120.0),
+        ]
+    );
+    assert_eq!(r.tracked(), 1);
+}
+
+/// Before an entity has had a real state, an availability gap records nothing.
+#[test]
+fn t20_unavailable_before_any_state_records_nothing() {
+    let mut r = rules(0, 0.0);
+    let ops = r.start(at(0), &[st("sensor.t", "unavailable", json!({}), 0)]);
+    assert_eq!(ops, vec![]);
+    assert_eq!(r.tracked(), 0);
+    let ops = r.on_change(&temp("20", 30));
+    assert_eq!(ops, vec![reading("°C", 30, Some("20"))]);
+}

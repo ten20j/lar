@@ -283,8 +283,17 @@ impl Recorder {
     fn apply(&mut self, new: &Arc<State>, start_now: Option<i64>, ops: &mut Vec<Op>) {
         let t = new.last_changed.as_millisecond();
         self.newest_event_ms = Some(self.newest_event_ms.map_or(t, |n| n.max(t)));
-        let key = classify(new);
         let id = new.entity_id.as_str();
+        // An `unavailable` or `unknown` state usually comes without the unit and `state_class`
+        // (a plugin that lost its device), so classifying it would start a text series on every
+        // disconnect. It stays in the entity's current series as a gap; before any real state,
+        // the kind isn't known and the gap before the first data is implicit anyway.
+        let availability_gap = matches!(new.state.as_str(), "unavailable" | "unknown");
+        let key = match self.entities.get(id) {
+            Some(tr) if availability_gap => tr.key.clone(),
+            None if availability_gap => return,
+            _ => classify(new),
+        };
         let tr = match self.entities.entry(id.to_owned()) {
             Entry::Occupied(o) => o.into_mut(),
             Entry::Vacant(v) => {
@@ -322,7 +331,13 @@ impl Recorder {
         }
         tr.last_offered = Some(new.state.clone());
         let v = number(&new.state);
-        if has_statistics(new) {
+        // A gap keeps an open statistics window going (as a gap), whatever its attributes say.
+        let stats = if availability_gap {
+            tr.window.is_some()
+        } else {
+            has_statistics(new)
+        };
+        if stats {
             if let (Some(now), None) = (start_now, &tr.window) {
                 tr.window = Some(Window::open(now, v));
             } else {
