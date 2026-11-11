@@ -16,7 +16,8 @@ fn help(args: &[&str]) -> String {
 fn help_lists_every_command() {
     let text = help(&[]);
     for cmd in [
-        "serve", "check", "run", "call", "states", "import", "status", "password", "service",
+        "serve", "check", "run", "call", "states", "presence", "import", "status", "password",
+        "service",
     ] {
         assert!(
             text.lines().any(|l| l.trim_start().starts_with(cmd)),

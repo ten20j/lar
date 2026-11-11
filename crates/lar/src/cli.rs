@@ -329,6 +329,12 @@ async fn call_inner(hub: Hub, path: String, body: Value) -> Result<(), Fail> {
     Ok(())
 }
 
+/// `lar presence [--clients] [--json]`: who is home (card CL builds it).
+pub fn presence(_client: &ClientArgs, _clients: bool, _json: bool) -> ExitCode {
+    eprintln!("lar presence is not built yet");
+    ExitCode::FAILURE
+}
+
 /// `lar states [prefix] [--attributes]`: entity states from the running hub.
 pub fn states(client: &ClientArgs, prefix: Option<&str>, attributes: bool) -> ExitCode {
     finish(connect(client).and_then(|hub| block_on(states_inner(hub, prefix, attributes))))

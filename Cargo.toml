@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/*",
+    "plugins/deco",
     "plugins/dyson",
     "plugins/ntfy",
     "plugins/home_connect",
@@ -9,6 +10,7 @@ members = [
     "plugins/pushover",
     "tools/mock-ntfy",
     "tools/mock-cloud",
+    "tools/mock-deco",
     "tools/mock-dyson",
     "xtask",
 ]
@@ -34,6 +36,7 @@ lar-history = { path = "crates/lar-history", default-features = false }
 lar-api = { path = "crates/lar-api" }
 lar-platform = { path = "crates/lar-platform" }
 lar-mqtt = { path = "crates/lar-mqtt" }
+lar-plugin-deco = { path = "plugins/deco" }
 lar-plugin-dyson = { path = "plugins/dyson" }
 lar-plugin-ntfy = { path = "plugins/ntfy" }
 lar-plugin-home-connect = { path = "plugins/home_connect" }
@@ -41,6 +44,7 @@ lar-plugin-lg-thinq = { path = "plugins/lg_thinq" }
 lar-plugin-pushover = { path = "plugins/pushover" }
 mock-ntfy = { path = "tools/mock-ntfy" }
 mock-cloud = { path = "tools/mock-cloud" }
+mock-deco = { path = "tools/mock-deco" }
 mock-dyson = { path = "tools/mock-dyson" }
 
 # External crates (versions and features from Phase 0 plan section 5.1)
@@ -69,6 +73,11 @@ ring = "0.17"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 mimalloc = "0.1.52"
 toml = "1.2.1"
+rsa = { version = "0.10", default-features = false, features = ["std"] }
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
+md-5 = "0.11"
+rand_core = "0.10"
 # dev-only
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tempfile = "3"

@@ -4,6 +4,7 @@
 mod controls;
 mod form;
 mod history;
+mod presence;
 mod svg;
 
 use std::collections::HashMap;
@@ -53,6 +54,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("error.html", include_str!("../../templates/error.html")),
     ("field.html", include_str!("../../templates/field.html")),
     ("entity.html", include_str!("../../templates/entity.html")),
+    (
+        "presence.html",
+        include_str!("../../templates/presence.html"),
+    ),
 ];
 
 /// serde_json to minijinja values (minijinja's own `serde` feature is not enabled).
@@ -153,6 +158,7 @@ pub fn routes() -> Router<ApiState> {
             get(connect_status).post(connect),
         )
         .route("/ui/plugins/{domain}/test", post(send_test))
+        .route("/ui/presence", get(presence::page))
         .route("/ui/entities/{entity_id}", get(entity))
         .route("/ui/entities/{entity_id}/call", post(entity_call))
 }

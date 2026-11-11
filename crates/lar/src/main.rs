@@ -75,6 +75,17 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
+    /// Show who is home, from the running hub.
+    Presence {
+        /// Also list every device the Deco reports, with the Deco unit it is on.
+        #[arg(long)]
+        clients: bool,
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Write a plugin's config file from another source; needs no running hub.
     Import {
         #[command(subcommand)]
@@ -240,6 +251,11 @@ fn main() -> ExitCode {
             attributes,
             client,
         } => cli::states(&client, prefix.as_deref(), attributes),
+        Command::Presence {
+            clients,
+            json,
+            client,
+        } => cli::presence(&client, clients, json),
         Command::History {
             entity_id,
             since,
