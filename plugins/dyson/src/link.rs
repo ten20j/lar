@@ -287,16 +287,25 @@ impl Link {
             .await?
             .map_err(fail)?;
 
-        // Wait for the first CURRENT-STATE.
+        // Wait for the first CURRENT-STATE, and for the environment data the same request asked
+        // for, so the first publish doesn't show the sensors as `unknown` for a moment (a gap in
+        // their history at every reconnect). Without a state by the deadline the attempt fails;
+        // without environment data it goes on, and the sensors fill in when it arrives.
         let deadline = Instant::now() + t.first_state;
-        loop {
+        let (mut got_state, mut got_env) = (false, false);
+        while !(got_state && got_env) {
             let got = or_cancel(ctx, tokio::time::timeout_at(deadline, events.recv())).await?;
             let msg = match got {
+                Err(_) if got_state => break,
                 Err(_) => return Err(Fail::Other(format!("no state from {name}"))),
                 Ok(r) => r.map_err(fail)?,
             };
-            if msg.topic == status && self.apply(ctx, &msg.payload) == Some(Applied::State) {
-                break;
+            if msg.topic == status {
+                match self.apply(ctx, &msg.payload) {
+                    Some(Applied::State) => got_state = true,
+                    Some(Applied::Environment) => got_env = true,
+                    _ => {}
+                }
             }
         }
 

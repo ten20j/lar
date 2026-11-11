@@ -692,6 +692,13 @@ async fn start_and_stop_publish_no_unavailable() {
         );
     }
     assert!(!rig.ever_state("binary_sensor.office_connected", "off"));
+    // The first publish waits for the environment data too, so no sensor flashes `unknown`.
+    for id in ["sensor.office_temperature", "sensor.study_humidity"] {
+        assert!(
+            !rig.ever_state(id, "unknown"),
+            "{id} was unknown after connecting"
+        );
+    }
     let backend = rig.backend.clone();
     let before = backend.published.lock().unwrap().len();
     rig.stop().await;
