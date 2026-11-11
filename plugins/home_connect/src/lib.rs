@@ -197,6 +197,10 @@ impl Inner {
         for m in models.iter_mut() {
             m.reachable = list.iter().any(|a| a.ha_id == m.ha_id);
         }
+        // Appliances found now are published by `sync_one` once their status is read. Publishing
+        // them here, with nothing read yet, showed every entity as `unknown` for about a second
+        // after each start: a gap in their history at every restart.
+        let known = models.len();
         for a in list {
             if !a.kind.eq_ignore_ascii_case("Dishwasher") {
                 debug!(kind = %a.kind, name = %a.name, "unsupported Home Connect appliance type");
@@ -216,15 +220,14 @@ impl Inner {
                 prefix = format!("{base}_{n}");
                 n += 1;
             }
-            let mut m = Dishwasher::new(&a.ha_id, &a.name, &prefix, a.connected)
+            let m = Dishwasher::new(&a.ha_id, &a.name, &prefix, a.connected)
                 .map_err(|e| Fail::Other(e.to_string()))?;
             ctx.add_entities(&m.descs())
                 .map_err(|e| Fail::Other(format!("could not add entities: {e}")))?;
             info!(name = %a.name, %prefix, "found Home Connect dishwasher");
-            m.publish(ctx);
             models.push(m);
         }
-        for m in models.iter_mut() {
+        for m in models.iter_mut().take(known) {
             m.publish(ctx);
         }
         Ok(())

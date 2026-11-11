@@ -714,3 +714,30 @@ async fn home_connect_live() {
     }
     cancel.cancel();
 }
+
+/// A newly found dishwasher is first published with its real status, not as `unknown` while the
+/// status is still being read: otherwise every restart leaves a gap in its history.
+#[tokio::test]
+async fn first_publish_carries_the_real_status() {
+    let rig = signed_in_rig().await;
+    {
+        let p = rig.backend.published.lock().unwrap();
+        for id in [
+            "sensor.dishwasher_operation_state",
+            "binary_sensor.dishwasher_door",
+            "switch.dishwasher_power",
+        ] {
+            let first = p
+                .iter()
+                .find(|(e, _, _)| e.as_str() == id)
+                .map(|(_, s, _)| s.clone());
+            assert!(
+                first
+                    .as_deref()
+                    .is_some_and(|s| s != "unknown" && s != "unavailable"),
+                "{id} was first published as {first:?}"
+            );
+        }
+    }
+    rig.stop().await;
+}
