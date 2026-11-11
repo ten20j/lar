@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="1">{% endblock %}
+{% block title %}running {{ live.alias or live.automation }}{% endblock %}
+{% block body %}
+<h1>{{ live.alias or live.automation }}: running</h1>
+<p>Trigger: {{ live.trigger }}. Started {{ live.started }}, running for {{ live.elapsed_s }} s. This page refreshes every second and shows the result when the run ends.</p>
+<table>
+<tr><th>Path</th><th>Kind</th><th>Summary</th><th>Duration</th><th>Status</th></tr>
+{% for s in live.steps %}
+<tr class="step {{ s.class }}">
+<td>{{ s.path }}</td><td>{{ s.kind }}</td><td>{{ s.summary }}</td><td>{{ s.duration }}</td>
+<td>{% if s.result == "running" %}▶ running{% else %}{{ s.result }}{% endif %}{% if s.error %}: {{ s.error }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+<p><a href="/ui/automations/{{ id|urlencode }}">Back to the automation</a></p>
+{% endblock %}

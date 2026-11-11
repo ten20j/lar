@@ -11,9 +11,9 @@ pub mod template;
 pub mod trigger;
 pub mod vars;
 
-pub use exec::{ExecDeps, Executor, Flow, Scope, ScriptHost, StepError, Trace};
+pub use exec::{ExecDeps, Executor, Flow, RunningStep, Scope, ScriptHost, StepError, Trace};
 pub use monitor::MonitorDeps;
-pub use runner::{RunError, Runner, RunnerDeps};
+pub use runner::{LiveRun, RunError, Runner, RunnerDeps};
 pub use schedule::{DailyAt, ScheduleError, next_fire};
 pub use template::Templates;
 pub use trigger::{ArmCtx, Location, NextSlot, TriggerEvent};

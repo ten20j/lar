@@ -106,6 +106,33 @@ struct Shared {
     /// Newest first, at most [`KEEP_RUNS`]; keyed by automation id or `script.<id>`.
     histories: BTreeMap<String, Mutex<VecDeque<Arc<RunRecord>>>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Runs executing now, keyed like `histories`; removed when the run is recorded.
+    live: Mutex<BTreeMap<String, LiveEntry>>,
+}
+
+/// A run in progress.
+struct LiveEntry {
+    alias: Option<String>,
+    trigger: String,
+    started: Timestamp,
+    trace: Trace,
+}
+
+/// A snapshot of a run in progress, for the UI.
+#[derive(Clone, Debug)]
+pub struct LiveRun {
+    /// The automation id (or `script.<id>`).
+    pub automation: String,
+    /// The automation's alias.
+    pub alias: Option<String>,
+    /// What started it, for example `manual`.
+    pub trigger: String,
+    /// When it began.
+    pub started: Timestamp,
+    /// Steps finished so far, in order.
+    pub steps: Vec<lar_plugin_api::StepTrace>,
+    /// Steps executing right now.
+    pub running: Vec<crate::exec::RunningStep>,
 }
 
 /// Owns every automation's triggers and runs.
@@ -225,6 +252,7 @@ impl Runner {
             scripts,
             histories,
             tasks: Mutex::new(Vec::new()),
+            live: Mutex::new(BTreeMap::new()),
         });
 
         let mut autos = BTreeMap::new();
@@ -309,6 +337,13 @@ impl Runner {
         };
         let started = sh.clock.now();
         let trace = Trace::default();
+        sh.set_live(
+            &format!("script.{id}"),
+            entry.def.alias.clone(),
+            "manual",
+            started,
+            &trace,
+        );
         // Depth 1: a script run on its own is already one script deep.
         let res = sh
             .scripts
@@ -352,6 +387,20 @@ impl Runner {
                 }),
             })
             .collect()
+    }
+
+    /// The run of `id` (an automation, or `script.<id>`) executing now, if any.
+    pub fn live_run(&self, id: &str) -> Option<LiveRun> {
+        let live = lock(&self.shared.live);
+        let e = live.get(id)?;
+        Some(LiveRun {
+            automation: id.to_owned(),
+            alias: e.alias.clone(),
+            trigger: e.trigger.clone(),
+            started: e.started,
+            steps: e.trace.snapshot(),
+            running: e.trace.running(),
+        })
     }
 
     /// The saved runs of one automation (or `script.<id>`), newest first. They are loaded from
@@ -407,6 +456,7 @@ impl Shared {
         outcome: RunOutcome,
         steps: Vec<lar_plugin_api::StepTrace>,
     ) -> Arc<RunRecord> {
+        lock(&self.live).remove(key);
         let rec = Arc::new(RunRecord {
             id: format!("{key}@{}", started.as_millisecond()),
             automation: key.to_owned(),
@@ -432,6 +482,25 @@ impl Shared {
             record: rec.clone(),
         });
         rec
+    }
+
+    fn set_live(
+        &self,
+        key: &str,
+        alias: Option<String>,
+        trigger: &str,
+        started: Timestamp,
+        trace: &Trace,
+    ) {
+        lock(&self.live).insert(
+            key.to_owned(),
+            LiveEntry {
+                alias,
+                trigger: self.redact.apply(trigger),
+                started,
+                trace: trace.clone(),
+            },
+        );
     }
 
     fn redact_outcome(&self, o: RunOutcome) -> RunOutcome {
@@ -478,6 +547,13 @@ impl Shared {
     async fn run_automation(&self, auto: &Auto, meta: RunMeta, permit: Permit) -> Arc<RunRecord> {
         let started = self.clock.now();
         let trace = Trace::default();
+        self.set_live(
+            &auto.def.id,
+            auto.def.alias.clone(),
+            &meta.trigger,
+            started,
+            &trace,
+        );
         let mut vars = Vars::new();
         vars.set("trigger", meta.vars);
         let mut scope = Scope {

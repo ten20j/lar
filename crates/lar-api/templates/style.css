@@ -40,3 +40,5 @@ details { margin: .6rem 0; }
 .chart .s5, .sw.s5 { fill: #16a2b8; }
 .chart .s6, .sw.s6 { fill: #b8860b; }
 .chart .s7, .sw.s7 { fill: #6c757d; }
+.step.running { background: #e6f0ff; font-weight: bold; }
+.running { color: #0b4fa8; }

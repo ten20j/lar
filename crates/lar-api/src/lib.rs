@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-pub use hub::{Hub, HubError, PluginFileView, PluginForm, PluginInfo, SaveOutcome};
+pub use hub::{Hub, HubError, LiveRun, PluginFileView, PluginForm, PluginInfo, SaveOutcome};
 
 /// Why the API could not start.
 #[derive(Debug, thiserror::Error)]

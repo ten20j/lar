@@ -41,6 +41,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/run_confirm.html"),
     ),
     (
+        "run_live.html",
+        include_str!("../../templates/run_live.html"),
+    ),
+    (
         "run_result.html",
         include_str!("../../templates/run_result.html"),
     ),
@@ -141,6 +145,7 @@ pub fn routes() -> Router<ApiState> {
         .route("/ui/style.css", get(stylesheet))
         .route("/ui/automations/{id}", get(automation))
         .route("/ui/automations/{id}/run", get(run_confirm).post(run_now))
+        .route("/ui/automations/{id}/live", get(run_live))
         .route("/ui/plugins/{domain}", get(plugin).post(plugin_save))
         .route("/ui/plugins/{domain}/text", post(plugin_save_text))
         .route(
@@ -379,15 +384,97 @@ async fn run_now(
     if !csrf_ok(&session, &form) {
         return forbidden();
     }
-    match state.hub.run_automation(&id).await {
-        Ok(record) => page(
+    // Run in the background so the page can follow it. A run that ends within a moment (or is
+    // refused) is shown straight away, as before; a longer one moves to the live page.
+    let hub = state.hub.clone();
+    let run_id = id.clone();
+    let mut task = tokio::spawn(async move { hub.run_automation(&run_id).await });
+    match tokio::time::timeout(std::time::Duration::from_millis(500), &mut task).await {
+        Ok(Ok(Ok(record))) => page(
             "run_result.html",
             StatusCode::OK,
             &session,
             json!({ "r": run_json(&record), "id": id }),
         ),
-        Err(e) => hub_error_page(&session, &e),
+        Ok(Ok(Err(e))) => hub_error_page(&session, &e),
+        Ok(Err(_)) => error_page(
+            &session,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The run crashed.",
+        ),
+        Err(_) => Redirect::to(&format!("/ui/automations/{}/live", urlencode(&id))).into_response(),
     }
+}
+
+/// The run in progress, refreshed every second; once it ends, its record.
+async fn run_live(
+    State(state): State<ApiState>,
+    Extension(session): Extension<Session>,
+    Path(id): Path<String>,
+) -> Response {
+    if let Some(live) = state.hub.live_run(&id) {
+        return page(
+            "run_live.html",
+            StatusCode::OK,
+            &session,
+            json!({ "id": id, "live": live_json(&live) }),
+        );
+    }
+    match state.hub.runs(&id).await.first() {
+        Some(record) => page(
+            "run_result.html",
+            StatusCode::OK,
+            &session,
+            json!({ "r": run_json(record), "id": id }),
+        ),
+        None => error_page(&session, StatusCode::NOT_FOUND, "No run to show."),
+    }
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// A run in progress as template data: every step so far, then the ones executing now.
+fn live_json(l: &crate::hub::LiveRun) -> Value {
+    let now = jiff::Timestamp::now();
+    let mut steps: Vec<Value> = l
+        .steps
+        .iter()
+        .map(|s| {
+            let (result, error, class) = match &s.result {
+                StepResult::Ok => ("done", "", "ok"),
+                StepResult::Skipped => ("skipped", "", "muted"),
+                StepResult::ErrorContinued(e) => ("error, continued", e.as_str(), "warn"),
+                StepResult::Failed(e) => ("failed", e.as_str(), "bad"),
+            };
+            json!({
+                "path": s.path, "kind": s.kind, "summary": s.summary,
+                "duration": format!("{} ms", s.duration_ms),
+                "result": result, "error": error, "class": class,
+            })
+        })
+        .collect();
+    for (path, kind, started) in &l.running {
+        let ms = (now.as_millisecond() - started.as_millisecond()).max(0);
+        steps.push(json!({
+            "path": path, "kind": kind, "summary": "",
+            "duration": format!("{ms} ms so far"),
+            "result": "running", "error": "", "class": "running",
+        }));
+    }
+    let elapsed = (now.as_millisecond() - l.started.as_millisecond()).max(0) / 1000;
+    json!({
+        "alias": l.alias, "automation": l.automation, "trigger": l.trigger,
+        "started": local(l.started), "elapsed_s": elapsed, "steps": steps,
+    })
 }
 
 // ---- plugins ----

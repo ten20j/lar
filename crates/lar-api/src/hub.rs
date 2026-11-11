@@ -22,6 +22,10 @@ pub trait Hub: Send + Sync + 'static {
     async fn runs(&self, automation: &str) -> Vec<RunRecord>;
     /// Runs an automation now and waits for it to finish.
     async fn run_automation(&self, id: &str) -> Result<RunRecord, HubError>;
+    /// The run of an automation executing right now, if any.
+    fn live_run(&self, _automation: &str) -> Option<LiveRun> {
+        None
+    }
     /// Calls an action; `script.<id>` goes to the runner.
     async fn call(&self, call: ActionCall) -> Result<Value, HubError>;
     /// The settings form of one plugin, or None for a domain that isn't compiled in.
@@ -38,6 +42,23 @@ pub trait Hub: Send + Sync + 'static {
     fn history(&self) -> Option<Arc<dyn HistoryReader>> {
         None
     }
+}
+
+/// A run in progress: what has finished and what is executing now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveRun {
+    /// The automation id.
+    pub automation: String,
+    /// Its alias.
+    pub alias: Option<String>,
+    /// What started the run.
+    pub trigger: String,
+    /// When it began.
+    pub started: jiff::Timestamp,
+    /// Steps finished so far, in order.
+    pub steps: Vec<lar_plugin_api::StepTrace>,
+    /// Steps executing right now: `(path, kind, started)`.
+    pub running: Vec<(String, String, jiff::Timestamp)>,
 }
 
 /// One plugin, for the status page.

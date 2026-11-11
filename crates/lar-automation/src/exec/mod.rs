@@ -13,6 +13,7 @@ pub mod wait;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use async_trait::async_trait;
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use lar_config::{Step, StepKind};
 use lar_core::{ActionDispatcher, Bus, Clock, StateReader};
@@ -116,6 +117,11 @@ impl Executor {
             record(scope, "disabled", StepResult::Skipped);
             return Ok(None);
         }
+        scope.trace.begin(RunningStep {
+            path: path.to_owned(),
+            kind: kind.to_owned(),
+            started,
+        });
         let out = match &step.kind {
             StepKind::Call { .. } => call::run(self, step, scope, path).await,
             StepKind::Delay(_) => delay::run(self, step, scope, path).await,
@@ -126,6 +132,7 @@ impl Executor {
             StepKind::Stop { .. } => stop::run(self, step, scope, path).await,
             StepKind::Condition(_) => condition::run(self, step, scope, path).await,
         };
+        scope.trace.end(path);
         match out {
             Ok((Flow::Next, summary)) => {
                 record(scope, &summary, StepResult::Ok);
@@ -207,15 +214,29 @@ impl Scope {
     }
 }
 
-/// The steps a run has executed so far, shared by every scope of the run.
+/// A step that has started and not yet finished.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunningStep {
+    /// For example `actions/0/parallel[1]/0`.
+    pub path: String,
+    /// The step's kind, as in [`StepTrace::kind`].
+    pub kind: String,
+    /// When it began.
+    pub started: Timestamp,
+}
+
+/// The steps a run has executed so far, and the ones executing now, shared by every scope of the run.
 #[derive(Clone, Default)]
-pub struct Trace(Arc<Mutex<Vec<StepTrace>>>);
+pub struct Trace {
+    done: Arc<Mutex<Vec<StepTrace>>>,
+    running: Arc<Mutex<Vec<RunningStep>>>,
+}
 
 impl Trace {
     /// Appends one entry.
     /// Past 500 entries one "trace truncated" entry is added and the rest are dropped.
     pub fn push(&self, t: StepTrace) {
-        let mut v = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut v = self.done.lock().unwrap_or_else(PoisonError::into_inner);
         match v.len().cmp(&TRACE_MAX) {
             std::cmp::Ordering::Less => v.push(t),
             std::cmp::Ordering::Equal => v.push(StepTrace {
@@ -232,7 +253,32 @@ impl Trace {
 
     /// A copy of everything recorded so far, in execution order.
     pub fn snapshot(&self) -> Vec<StepTrace> {
-        self.0
+        self.done
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Marks a step as executing now.
+    pub fn begin(&self, step: RunningStep) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(step);
+    }
+
+    /// Marks the step at `path` as finished.
+    pub fn end(&self, path: &str) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|r| r.path != path);
+    }
+
+    /// The steps executing right now, oldest first. Several at once means a `parallel` block
+    /// (the block itself is listed too, as its parent).
+    pub fn running(&self) -> Vec<RunningStep> {
+        self.running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()

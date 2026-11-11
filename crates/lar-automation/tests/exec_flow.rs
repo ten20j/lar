@@ -567,3 +567,30 @@ async fn repeat_until_sees_wait_from_its_own_pass() {
     assert_eq!(t0.elapsed(), Duration::from_secs(5));
     assert_eq!(env.rec.count(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn running_steps_are_visible_while_they_execute() {
+    let env = setup();
+    let sc = scope();
+    let trace = sc.trace.clone();
+    let steps = vec![step(StepKind::Parallel(vec![
+        vec![delay(5), call("a.one")],
+        vec![delay(10)],
+    ]))];
+    let ex = env.ex.clone();
+    let task = tokio::spawn(async move {
+        let mut sc = sc;
+        ex.run_sequence(&steps, &mut sc, "a").await.unwrap();
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut now: Vec<_> = trace.running().into_iter().map(|r| r.path).collect();
+    now.sort();
+    assert_eq!(now, ["a/0", "a/0/parallel[0]/0", "a/0/parallel[1]/0"]);
+    assert!(trace.snapshot().is_empty());
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let mut now: Vec<_> = trace.running().into_iter().map(|r| r.path).collect();
+    now.sort();
+    assert_eq!(now, ["a/0", "a/0/parallel[1]/0"]);
+    task.await.unwrap();
+    assert!(trace.running().is_empty());
+}

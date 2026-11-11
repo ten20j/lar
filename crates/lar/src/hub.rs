@@ -343,6 +343,22 @@ impl Hub for LarHub {
         self.deps.runner.recent_runs(automation).await
     }
 
+    fn live_run(&self, automation: &str) -> Option<lar_api::LiveRun> {
+        let r = self.deps.runner.live_run(automation)?;
+        Some(lar_api::LiveRun {
+            automation: r.automation,
+            alias: r.alias,
+            trigger: r.trigger,
+            started: r.started,
+            steps: r.steps,
+            running: r
+                .running
+                .into_iter()
+                .map(|s| (s.path, s.kind, s.started))
+                .collect(),
+        })
+    }
+
     async fn run_automation(&self, id: &str) -> Result<RunRecord, HubError> {
         match self.deps.runner.run_now(id).await {
             Ok(record) => Ok((*record).clone()),
