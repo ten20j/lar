@@ -179,17 +179,18 @@ fn rows() {
 
     let stat = Stat {
         start: ts("2026-11-08T10:00:00Z"),
-        mean: 67.8,
+        mean: 67.789,
         min: 67.5,
         max: 68.1,
         secs: 3600.0,
     };
     let r = row(
         "2026-11-08T10:00:00Z",
-        Recorded::Num(67.8),
+        Recorded::Num(67.789),
         None,
         Some(stat),
     );
+    assert_eq!(row_json(&r, &tz)["value"], "67.79 °F");
     assert_eq!(
         row_json(&r, &tz)["detail"],
         "hourly mean, min 67.5 °F, max 68.1 °F"
