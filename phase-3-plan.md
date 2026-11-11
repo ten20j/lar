@@ -1,6 +1,6 @@
 # Lar Phase 3: implementation plan (history and statistics)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: live since 2026-11-09; wave 5 steps 1–6 done 2026-11-10; the week of growth, L0 (from Lar's data) and the write-back remain. See §15.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: **done 2026-11-10** (live since 2026-11-09). Jim dropped the long-term checks (the week of growth and L0); the main plan is updated (revision 9). See §15.*
 
 ---
 
@@ -992,15 +992,15 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 
 ## 12. Exit checklist
 
-- [ ] Every agent wave (0–4) merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS, with no change to `deny.toml`.
-- [ ] E's end-to-end test passes locally; CI is green.
-- [ ] L0's change rates and fixture are recorded (§2.4).
-- [ ] Both Dysons' entity pages show history recorded by Lar: individual readings for the last day, and timelines for the text entities (§11 step 2).
-- [ ] The hourly band shows beyond the raw window on a scratch copy with `keep_raw: 1h` (§11 step 4).
-- [ ] The crash test passes 100 kills on the Mac (§11 step 5).
-- [ ] Footprint with history on is in `BASELINE.md` and inside main plan §3's budgets; history adds under 1 MB of idle RSS.
-- [ ] A week of size and growth recorded in §15.
-- [ ] The main plan is updated (§11 step 9).
+- [x] Every agent wave (0–4) merged; `cargo test --workspace --all-features`, clippy and `cargo deny check` are clean on macOS, with no change to `deny.toml`.
+- [x] E's end-to-end test passes locally. CI not checked: nothing is pushed yet.
+- [ ] ~~L0's change rates and fixture are recorded (§2.4).~~ Dropped by Jim 2026-11-10.
+- [x] Both Dysons' entity pages show history recorded by Lar: individual readings for the last day, and timelines for the text entities (§11 step 2).
+- [x] The hourly band shows beyond the raw window on a scratch copy with `keep_raw: 1h` (§11 step 4).
+- [x] The crash test passes 100 kills on the Mac (§11 step 5).
+- [x] Footprint with history on is in `BASELINE.md` and inside main plan §3's budgets; history adds under 1 MB of idle RSS.
+- [ ] ~~A week of size and growth recorded in §15.~~ Dropped by Jim 2026-11-10.
+- [x] The main plan is updated (§11 step 9): revision 9.
 
 ---
 
@@ -1082,4 +1082,9 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 - **Not Phase 3:** Lar's stylesheet sets no colours, so in a dark-mode browser its pages show black text on a dark background.
 - **L0 and step 7:** Jim took the HA VM down. L0 now uses Lar's own data after a week (§6), and step 7 is Jim's call.
 - **Step 6 (live idle, 19:43–19:53).** The service was stopped for the run. Idle RSS p50 12.71 MB, max 16.30 MB, physical footprint 5.82 MB, CPU 0.038 %. That is inside §3's 20 MB. It is not like for like with Phase 2, because the LG plugin was added in between and the HA VM is down (`bench/BASELINE.md`, Phase 3 wave 5). The service came back at 19:53 with both Dysons connected.
-- **Still to do:** the week of growth (step 8, until 2026-11-16), L0 from Lar's data, and the main-plan write-back (step 9).
+- **Closed 2026-11-10.** Jim dropped the long-term checks: the week of growth (step 8) and L0. The status page keeps showing size and growth, and CO's real-data test still skips without a fixture. Step 7 stays optional. Step 9 is done: the main plan is at revision 9.
+- **Gaps in the readings table, explained.** About 6 of each Dyson entity's 9 `unavailable` rows over two days are 1-second blips at service restarts. There were six restarts on 2026-11-10: the LG setup and wave 5's redeploy and measurement. The Dyson plugin marks its entities unavailable until MQTT connects, about 0.5 s later. The rest is real:
+  - a 3-minute network outage at 03:01 on 2026-11-10, which also hit Home Connect;
+  - VOC sensors going unavailable for about a minute when the fan starts;
+  - Office's temperature and humidity stopping when Wakeup turns its heater off;
+  - the dishwasher's `unknown` while it's off.
