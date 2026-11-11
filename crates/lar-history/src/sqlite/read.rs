@@ -575,9 +575,15 @@ impl SqliteHistory {
         } else {
             // When nothing older than the raw readings exists (no purge yet, no import), the raw
             // window reaches back to `start`: a new install's 24 h chart shows every reading
-            // instead of hourly rows for the few hours since recording began.
+            // instead of hourly rows for the few hours since recording began. Compared in whole
+            // hours, because the oldest hourly row starts at the top of the first reading's hour;
+            // a purge removes whole hours and an import only adds hours before the first reading.
             let raw_since = match (cur.info.first, cur.info.raw_since) {
-                (Some(first), Some(raw)) if first >= raw => Some(raw.min(q.start)),
+                (Some(first), Some(raw))
+                    if hour_of(first.as_millisecond()) >= hour_of(raw.as_millisecond()) =>
+                {
+                    Some(raw.min(q.start))
+                }
                 (_, raw) => raw,
             };
             match chart::pick_source(q.start, q.end, raw_since, cur.info.has_stats) {

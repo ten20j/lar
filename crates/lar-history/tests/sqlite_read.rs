@@ -481,3 +481,42 @@ fn status_sizes_growth_and_gaps() {
         SeriesKind::Numeric
     );
 }
+
+/// D37 as refined in wave 5: until whole hours have been purged (or imported), a range that starts
+/// before the first reading still draws the raw readings, even though the first hourly row starts
+/// at the top of that reading's hour.
+#[test]
+fn chart_raw_until_hours_are_purged() {
+    let mut db = Db::new();
+    let q = |start: i64, end: i64| ChartQuery {
+        entity_id: "sensor.o".into(),
+        start: t(start),
+        end: t(end),
+        now: t(end),
+        width: 800,
+    };
+
+    // Readings from 100:41 to 101:45 and an hourly row for hour 100 (it starts at 100:00).
+    let first = 100 * H + 41 * 60_000;
+    let id = db.series(
+        "sensor.o",
+        0,
+        "°F",
+        Some(first),
+        Some(101 * H + 45 * 60_000),
+    );
+    db.block(id, 100, &[(first, "70.1"), (first + 60_000, "70.3")]);
+    db.block(id, 101, &[(101 * H + 45 * 60_000, "70.4")]);
+    db.hour_stat(id, 100 * 3600, 70.2);
+    let c = db.store.chart(&q(90 * H, 114 * H)).unwrap();
+    assert!(
+        matches!(c.data, ChartData::Points { ref points, .. } if points.len() == 3),
+        "{c:?}"
+    );
+
+    // Hours 98 and 99 exist only as hourly rows (their blocks were purged): hourly.
+    db.hour_stat(id, 98 * 3600, 69.0);
+    db.hour_stat(id, 99 * 3600, 69.5);
+    let c = db.store.chart(&q(90 * H, 114 * H)).unwrap();
+    assert!(matches!(c.data, ChartData::Hourly { .. }), "{c:?}");
+}
