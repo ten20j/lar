@@ -234,6 +234,16 @@ impl Link {
 
     /// Records a disconnect and tells everyone.
     fn mark_down(&self, ctx: &Ctx, s: &Settings, error: Option<String>) {
+        self.forget_client(error);
+        self.publish(ctx, s);
+        self.changed.notify_one();
+    }
+
+    /// Drops the connection without publishing. On cancellation (Lar stopping) the entities keep
+    /// their last states, so they are saved and restored as real values instead of a one-second
+    /// `unavailable` at every restart. A plugin stopped or reloaded while Lar runs is marked
+    /// unavailable by the supervisor.
+    fn forget_client(&self, error: Option<String>) {
         {
             let mut sh = self.lock();
             if sh.client.take().is_some() {
@@ -242,8 +252,6 @@ impl Link {
             sh.last_error = error;
         }
         self.connected.send_replace(false);
-        self.publish(ctx, s);
-        self.changed.notify_one();
     }
 
     /// One connection, from CONNECT to its end. `Ok` means cancelled.
@@ -346,14 +354,14 @@ impl Link {
         let mut attempt: u32 = 0;
         loop {
             if ctx.is_cancelled() {
-                self.mark_down(ctx, s, None);
+                self.forget_client(None);
                 return;
             }
             let mut up_since = None;
             let outcome = self.session(ctx, s, &mut up_since).await;
             let (reason, refused) = match outcome {
                 Ok(()) | Err(Fail::Cancelled) => {
-                    self.mark_down(ctx, s, None);
+                    self.forget_client(None);
                     return;
                 }
                 Err(Fail::CredentialRefused) => (CREDENTIAL_REFUSED.to_string(), true),

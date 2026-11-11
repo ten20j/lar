@@ -678,3 +678,23 @@ async fn dyson_live() {
     cancel.cancel();
     let _ = run.await;
 }
+
+/// A restart must not leave a gap: nothing is published before the first connection, and nothing
+/// on cancellation, so the states restored from `lar.db` carry over (only a failed connection
+/// publishes `unavailable`).
+#[tokio::test]
+async fn start_and_stop_publish_no_unavailable() {
+    let rig = Rig::up().await;
+    for id in ["climate.office", "fan.study", "sensor.office_temperature"] {
+        assert!(
+            !rig.ever_state(id, "unavailable"),
+            "{id} went unavailable at start"
+        );
+    }
+    assert!(!rig.ever_state("binary_sensor.office_connected", "off"));
+    let backend = rig.backend.clone();
+    let before = backend.published.lock().unwrap().len();
+    rig.stop().await;
+    let after = backend.published.lock().unwrap().len();
+    assert_eq!(before, after, "something was published on cancellation");
+}

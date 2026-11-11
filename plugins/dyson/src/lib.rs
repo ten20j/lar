@@ -316,9 +316,10 @@ impl Integration for Dyson {
 
     async fn run(&self, ctx: Ctx) -> Result<(), PluginError> {
         let inner = self.inner()?.clone();
-        for l in &inner.links {
-            l.publish(&ctx, &inner.settings);
-        }
+        // No publish before the first connection attempt: the states restored from `lar.db`
+        // stay until the device answers (about half a second) or the attempt fails, which
+        // publishes `unavailable`. Publishing the empty cache here left a one-second gap in
+        // every entity's history at each restart.
         let links = join_all(inner.links.iter().map(|l| l.run(&ctx, &inner.settings)));
         tokio::join!(links, inner.health_loop(&ctx));
         Ok(())
