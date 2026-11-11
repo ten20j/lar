@@ -495,3 +495,21 @@ fn t20_unavailable_before_any_state_records_nothing() {
     let ops = r.on_change(&temp("20", 30));
     assert_eq!(ops, vec![reading("°C", 30, Some("20"))]);
 }
+
+/// `unknown` then `unavailable` is one gap, not two rows.
+#[test]
+fn t21_a_gap_after_a_gap_adds_nothing() {
+    let mut r = rules(0, 0.0);
+    let mut ops = r.on_change(&temp("20", 0));
+    ops.extend(r.on_change(&temp("unknown", 10)));
+    ops.extend(r.on_change(&temp("unavailable", 20)));
+    ops.extend(r.on_change(&temp("21", 30)));
+    assert_eq!(
+        ops,
+        vec![
+            reading("°C", 0, Some("20")),
+            reading("°C", 10, None),
+            reading("°C", 30, Some("21")),
+        ]
+    );
+}

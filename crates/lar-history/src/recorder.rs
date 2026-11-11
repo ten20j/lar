@@ -346,6 +346,11 @@ impl Recorder {
                 w.add(v, t);
             }
         }
+        // A gap after a gap (`unknown` then `unavailable`) changes nothing a reading can show.
+        if v.is_none() && tr.held.is_none() && tr.saved.as_ref().is_some_and(|s| s.value.is_none())
+        {
+            return;
+        }
         let r = Reading {
             at_ms: t,
             raw: v.map(|_| new.state.clone()),
