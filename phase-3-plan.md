@@ -1088,3 +1088,4 @@ Each step is small; stop and fix anything that surprises. Restart the service on
   - VOC sensors going unavailable for about a minute when the fan starts;
   - Office's temperature and humidity stopping when Wakeup turns its heater off;
   - the dishwasher's `unknown` while it's off.
+- **Restart gaps fixed 2026-11-10 (Dyson plugin, `d39184e` and `a66d584`).** The plugin no longer publishes `unavailable` when Lar stops, and no longer publishes its empty cache before the first connection. Its first publish also waits for the environment data, so the sensors don't flash `unknown`. Checked live: the restarts at 20:16:42 and 20:17:18 left no rows on any Dyson entity.
