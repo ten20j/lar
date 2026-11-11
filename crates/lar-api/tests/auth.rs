@@ -654,6 +654,21 @@ async fn changing_the_password_ends_old_sessions() {
 /// Collects the fields of every tracing event, to prove secrets stay out of the logs.
 struct Capture(Arc<Mutex<String>>);
 
+/// Every event any test in this binary logged. One global subscriber, because `tracing` caches
+/// each callsite's interest from the first dispatcher that sees it: with a per-thread subscriber,
+/// a test running in parallel without one could cache "never" first and hide this test's events
+/// (seen on Linux CI, 2026-11-09).
+fn global_log() -> Arc<Mutex<String>> {
+    static LOG: std::sync::OnceLock<Arc<Mutex<String>>> = std::sync::OnceLock::new();
+    LOG.get_or_init(|| {
+        let log = Arc::new(Mutex::new(String::new()));
+        // Err would mean another subscriber is installed; nothing else in this binary does that.
+        let _ = tracing::subscriber::set_global_default(Capture(log.clone()));
+        log
+    })
+    .clone()
+}
+
 struct Fields<'a>(&'a mut String);
 
 impl tracing::field::Visit for Fields<'_> {
@@ -682,11 +697,9 @@ impl tracing::Subscriber for Capture {
 
 #[tokio::test]
 async fn stored_hash_format_and_no_secret_in_logs_or_debug() {
-    let log = Arc::new(Mutex::new(String::new()));
-    let _guard = tracing::subscriber::set_default(Capture(log.clone()));
-    // Other tests run in parallel with no subscriber and may have cached "never" for the
-    // callsites below; recompute so this thread's subscriber sees them.
-    tracing::callsite::rebuild_interest_cache();
+    // Other tests' events land in the same log; the checks below only look for this test's
+    // secret (which no other test uses) and for a lockout line this test causes.
+    let log = global_log();
     let app = app();
     let secret = "S3cret-Passw0rd-xyz";
     set_password_via_api(&app, secret).await;
