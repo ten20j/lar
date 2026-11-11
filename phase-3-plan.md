@@ -1,6 +1,6 @@
 # Lar Phase 3: implementation plan (history and statistics)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: agent waves 0–4 merged; wave 5 started 2026-11-09 (service upgraded, history recording); L0 open. See §15.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 8, "the main plan"), [phase-1-plan.md](phase-1-plan.md) and [phase-2-plan.md](phase-2-plan.md), whose code this builds on. Covers Phase 3 only (main plan §4.3 and §6). Drafted 2026-11-08. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: live since 2026-11-09; wave 5 steps 1–6 done 2026-11-10; the week of growth, L0 (from Lar's data) and the write-back remain. See §15.*
 
 ---
 
@@ -694,6 +694,8 @@ lar import history --from <home-assistant_v2.db> [--entity <entity_id>]... [--co
 
 No Lar code, nothing restarted. Uses HA's own history, which has recorded the Dysons for months.
 
+> **Changed 2026-11-10:** Jim took the HA VM down, so L0 now uses Lar's own `history.db` after its first week (from 2026-11-16). The steps stay the same, but they read Lar's readings and not HA's history API. Lar has recorded the Dysons since 2026-11-09 17:38.
+
 1. **Change rates.** In the browser pane (signed in to HA at `http://192.168.68.55:8123`, as in Phase 2's L0), call HA's `history/period/<7 days ago>?filter_entity_id=…&minimal_response&no_attributes` through the frontend's own `hass.callApi` (so no token is handled) for `sensor.evelyn_temperature`, `sensor.evelyn_humidity`, `sensor.evelyn_air_quality_index`, `sensor.evelyn_volatile_organic_compounds_index`, the four `office` ones, and `climate.evelyn`. Record in §2.4: state changes per day for each, and the share that are `unknown`/`unavailable`.
 2. **The fixture.** Save the eight sensors' rows as `crates/lar-history/tests/fixtures/dyson-7d.csv` (`entity_id,ms,state`), with every time shifted so the first is `2026-01-01T00:00:00Z` (`1767225600000`). Commit it on `main` once F0 has merged. No location, name or credential is in it.
 3. **Estimate:** changes per day × ~4 bytes × 365 for the two Dysons, in §2.3, against the main plan's ~35 MB.
@@ -973,7 +975,7 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 4. **The hourly band** (after about 3 hours). Make a scratch copy of the config directory **without `plugins/`** (a Dyson takes at most three MQTT clients, and HA and Lar hold two), with `api.listen` on `127.0.0.1:18124`, `history.keep_raw: 1h`, and a copy of `history.db` (`sqlite3 history.db ".backup …"`). Run `lar serve` on it for 2 minutes (the purge runs after 60 s), then open `/ui/entities/sensor.evelyn_temperature?range=7d`: the hourly mean with its band. Delete the scratch copy.
 5. **The crash test on the Mac:** `cargo run --release -p lar-history --example crash_loop -- --path <scratch>/h.db --iterations 100`. Record the result.
 6. **Measure** with the real Dysons and Home Connect connected: `cargo xtask idle --duration 10m --config "…/Lar"`, added to `BASELINE.md` against Phase 2's live number and main plan §3's ≤ 20 MB.
-7. **Optional: HA's statistics.** If Jim wants graphs from before Lar: he copies `home-assistant_v2.db` out of the VM (an HA backup with the database included, or the Samba or SSH add-on), to `~/Library/Application Support/Lar/ha.db` with mode 0600. `lar import history --from …/ha.db --config "…/Lar"`; check a 1 y chart; record the schema version and `statistics_meta` columns in §2.2; delete the copy.
+7. **Optional: HA's statistics** (Jim's call; the VM is down since 2026-11-09, and its database is the only record of the Dysons before Lar). If Jim wants graphs from before Lar: he copies `home-assistant_v2.db` out of the VM (an HA backup with the database included, or the Samba or SSH add-on), to `~/Library/Application Support/Lar/ha.db` with mode 0600. `lar import history --from …/ha.db --config "…/Lar"`; check a 1 y chart; record the schema version and `statistics_meta` columns in §2.2; delete the copy.
 8. **The first week:** each day, note the size and growth from the status page in §15; look at any gap or write error.
 9. **Write back to the main plan:**
    - §3: Phase 3's numbers (size, idle with history on and off).
@@ -1066,8 +1068,18 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 - **Bug found live, fixed and redeployed at 17:38.** Disconnected Dyson sensors report `unavailable` with no unit or `state_class`. The recorder classified those as text, so every disconnect started a second series for the entity and cut its statistics window (27 → 35 series in 20 minutes). Now an `unavailable`/`unknown` state stays a gap in the entity's current series, and counts as a gap in its statistics. Before an entity's first real state, it records nothing. Tests t19 and t20 in `tests/recorder.rs` cover it. The 20-minute-old `history.db` was deleted at the redeploy. Since then there is one series per entity (21).
 - **First check after the redeploy:** `lar history` and the status page (127.7 kB, 21 series, no write errors) answer, and the entity page has its SVG.
 - **Step 5 (crash test, release, scratch file):** 100 iterations, 0 failures, 108,545 acknowledged batches, `integrity_check` `ok` every time. Took 1 min 43 s.
-- **Still to do:**
-  - steps 2–4 and 6, after 18:40, 19:40 and 20:40;
-  - step 7, which needs HA's VM back;
-  - the week of growth (step 8) and the main-plan write-back (step 9);
-  - L0 once HA is back: change rates and the fixture, then rerun CO's `size_real`.
+
+**2026-11-10, wave 5 continued** (a day later than planned):
+- **Two service restarts at 17:57 and 17:59** came with the new `lg_thinq` plugin (washer and dryer). The series count rose from 21 to 29, all legitimate: LG, the dishwasher, and Office's temperature and humidity once they had values. There are no duplicate series.
+- **Step 2 (first look).** Seen as pages fetched with the API token, because the UI login needs Jim's password:
+  - Evelyn's 1 h, 6 h and 24 h charts show every reading as a point on a step line (3, 27 and 173 points), with the table underneath.
+  - `climate.evelyn`, `fan.office` and `switch.evelyn_night_mode` show timelines.
+  - Restarts appear as 1–2 s `unavailable` rows.
+- **Bug found and fixed.** Office's 24 h chart fell back to the hourly band. Its readings started mid-hour (05:41), but its hourly row starts at 05:00, which the raw-window rule from wave 4 counted as older data. The rule now compares whole hours (`sqlite_read.rs`: `chart_raw_until_hours_are_purged`).
+- **Step 3 (statistics).** `/api/lar/statistics` gives hourly rows for Evelyn's temperature. The 15:00 hour's stored mean (68.91, min 68.6, max 69.2) equals the time-weighted mean of its five readings, worked out by hand.
+- **Step 4 (hourly band).** A scratch copy (no plugins, API on 127.0.0.1:18124, `keep_raw: 1h`, run from the target dir) purged all but the current hour's raw block 60 s after start. Then the 7 d and 24 h charts drew the hourly band (one `path.band`, 26 and 24 hit areas), and the table showed "hourly mean" rows. Their three-decimal means (`69.789 °F`) now round to two decimals.
+- **Redeploy at 19:41**, after Bedtime ran at 19:30. Lar's own history shows Evelyn's fan and night mode turning on at 19:30:00–01. Both Dysons reconnected at once, with no Local Network prompt. Office's 24 h chart then drew its 40 readings.
+- **Not Phase 3:** Lar's stylesheet sets no colours, so in a dark-mode browser its pages show black text on a dark background.
+- **L0 and step 7:** Jim took the HA VM down. L0 now uses Lar's own data after a week (§6), and step 7 is Jim's call.
+- **Step 6 (live idle, 19:43–19:53).** The service was stopped for the run. Idle RSS p50 12.71 MB, max 16.30 MB, physical footprint 5.82 MB, CPU 0.038 %. That is inside §3's 20 MB. It is not like for like with Phase 2, because the LG plugin was added in between and the HA VM is down (`bench/BASELINE.md`, Phase 3 wave 5). The service came back at 19:53 with both Dysons connected.
+- **Still to do:** the week of growth (step 8, until 2026-11-16), L0 from Lar's data, and the main-plan write-back (step 9).

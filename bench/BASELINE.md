@@ -232,3 +232,20 @@ The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator a
 **Against §2.3** (200 series, from the 7-day file). Packed raw blocks hold 4.0 B per reading (16.1 MB of payload for 4.01 M readings; 19.4 MB of pages, 4.8 B with page overhead), against the plan's ~3 B. The 5-minute rows are 53 B each (21.4 MB, the biggest table, but capped at 10 days of data, so it stops growing after day 10); hourly rows are 54 B each (1.8 MB, about 0.26 MB a day, about 95 MB a year, against the plan's ~70 MB). Once the 5-minute rows level off, 200 sensors changing on every reading grow by about 3.0 MB a day (2.8 MB raw plus 0.26 MB hourly), roughly 1.1 GB a year, about 1.8 times the plan's 600 MB raw estimate. Writes: a 30 s batch appends 8 pages, not the 2-3 estimated; a pack appends about 1,400 pages, not 600. That makes about 2,880 x 34 KB + 24 x 5.8 MB = 237 MB of WAL a day before checkpoints, about 3 times the plan's 80 MB figure and still far below the 2.3 GB a day of row-per-reading writes. The Dysons' 8 series cost 0.24 MB a day at worst (about 88 MB a year), 0.17 MB a day at one change in four, and about 9 KB of WAL per batch. The 1-in-4 file looks worse per reading (30 B) only because the 16,128 statistics rows, which don't depend on the change rate, are most of it. I have not investigated why batches and packs write more pages than estimated.
 
 **Not measured:** the real Dyson change share (L0), and WAL behaviour on a Pi's SD card. A week of live growth will be on the status page.
+
+## Phase 3, wave 5: the live config with history on
+
+*Measured 2026-11-10 19:43–19:53 PST on the same Mac mini, nothing else building, **HAOS VM down** (it was running in Phase 2's live run), Lar's service stopped for the run. `cargo xtask idle --duration 10m --config "~/Library/Application Support/Lar"`, `release` profile, the deployed Phase 3 binary (with the wave 5 fixes). Raw results: [`results/phase3/20261111T035335Z-…-idle.json`](results/phase3/20261111T035335Z-jimMini-aarch64-apple-darwin-release-idle.json), with its samples CSV.*
+
+**Workload:** Phase 2's live workload plus history (on by default, a 172 kB `history.db` with 29 series) **and the `lg_thinq` plugin**, which was added on 2026-11-10 (a washer and a dryer over the LG cloud). Both Dysons connected and the dishwasher was found within 1 s of READY.
+
+| Metric | Live, Phase 3 | Live, Phase 2 | §3 target | Verdict |
+|---|---|---|---|---|
+| Idle RSS p50 / max / last (10 min) | **12.71 / 16.30 / 13.88 MB** | 7.09 / 14.73 / 7.09 MB | ≤ 20 MB | Under, with 3.7 MB to spare at the peak |
+| Physical footprint | 5.82 MB | 4.98 MB | n/a | |
+| Idle CPU | **0.038 %** of one core | 0.038 % | < 0.5 % | Under |
+| Threads | 5 | 3 | n/a | One is the history thread |
+| Wakeups (macOS sampler) | 2.9 per min | 0.0 per min | n/a | |
+| Graceful shutdown | 90 ms | 91 ms | n/a | Includes the history flush |
+
+**Not like for like.** The LG plugin and its cloud connections arrived between the two runs, so this run can't separate history's cost from LG's. History's own cost comes from E's on/off pair on the CI workload: +0.64 MB of physical footprint (section above). The physical footprint rose 0.84 MB in all, which leaves about 0.2 MB for LG. The p50 RSS rose more than the footprint, which fits allocator and TLS buffers, as in earlier phases. To pin it down, a history-off run of the live config would be needed, but it would need a second hub on Jim's real devices and cloud tokens. The peak is still inside §3.
