@@ -270,3 +270,24 @@ The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator a
 **Memory.** Both Phase 4 runs hold RSS at 12.9–13.2 MB for the first ~4 minutes and then settle near 9 MB, where Phase 3's run settled near 5.5 MB. The physical footprint (what macOS charges the process) did not grow (4.34 vs 4.46 MB), so the RSS step is allocator pages touched and kept, most likely by decrypting and parsing the Deco's answers every 30 s, not live data. The first run overlapped the live service's upgrade and restarts, so the second, quiet run sets the new RSS baseline (9,551,872 B, +59 %), with 10.4 MB to spare under the 20 MB ceiling. The real Deco's answers are much larger than the mock's (four units, ~50–66 kB of JSON each per poll, §2.1 of the Phase 4 plan), so wave 4's live run is the number to watch.
 
 **Not measured yet:** the live idle run with the real Deco (Phase 4 plan §11 step 7), and the Linux baselines, which CI's footprint job reports after the push.
+
+## Phase 5: the Z-Wave driver and plugin (Project Z)
+
+*Measured 2026-11-12 06:35–06:57 PST on the same Mac mini, `release` profile, default features (now with `zwave`), HAOS VM down, no build running. Workload: Phase 4's (`dev/ci-config` against local `mock-ntfy`, `mock-cloud`, a two-device `mock-dyson` and `mock-deco`) plus `mock-zwave` on a pseudo-terminal from `dev/ci-config/mock-zwave.json`, sending a plain Battery Report every 30 s (`--chatter 30`). The API listened on 127.0.0.1:18124, because the live service holds 8124. A second idle run dropped `plugins/zwave.yaml` to show the plugin's own cost. Raw results: [`results/phase5/`](results/phase5/).*
+
+| Metric | Phase 5 | Phase 4 | §3 target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **6.74 MB** (6,738,944 B) | 6.47 MB | ≤ 15 MB | Under (+267 KB, +4.13 %) |
+| Idle RSS p50 / max / last (10 min), with `zwave` | 13.34 / 13.37 / 10.52 MB | 9.55 / 13.16 / 9.55 MB | ≤ 20 MB | Under the ceiling; see below |
+| Idle RSS p50 / max / last, without `zwave` | 9.06 / 13.16 / 9.88 MB | | | |
+| Physical footprint, with / without `zwave` | **4.42 / 4.36 MB** | 4.34 MB | n/a | +65 KB for the plugin |
+| Idle CPU, with / without `zwave` | 0.017 % / 0.015 % of one core | 0.012 % | < 0.5 % | Under |
+| Threads | 3 | 3 | n/a | The serial port uses tokio's reactor, no extra thread |
+| Startup to READY p50 / p95 (20 runs) | 11 / 20 ms | 10 / 19 ms | < 1 s | Under |
+| Graceful shutdown | 24 ms | 25 ms | n/a | |
+
+**Size.** `lar_plugin_zwave` is 132.7 KiB of `.text` (2.9 %, `cargo bloat --crates`, beside the size result). `lar_zwave`, `ccm`, `cmac` and `rustix` don't appear as crates of their own (inlined into the plugin or under `[Unknown]`); X25519 comes from `ring`, which was already linked. The binary grew 267 KB, over the 3 % ratchet; the `aarch64-apple-darwin` size baseline was raised on Jim's go-ahead (2026-11-12).
+
+**Memory.** Both runs start near 13.2 MB RSS and later drop to about 9–10 MB, the macOS pattern Phase 4 described (allocator pages kept until the system takes them back). The run without `zwave` dropped after 90 s; the run with it held 13.3 MB for 6.5 minutes, so its p50 lands in the high part. Over the last 4 minutes the two runs average about 9.9 and 9.2 MB, and the physical footprint (what macOS charges the process) differs by 65 KB. So the driver's own idle cost is well inside §3's 3 MB, but the p50 RSS ratchet (+40 % against Phase 4's 9.55 MB) fails on this run. The idle RSS baseline is left at Phase 4's until Jim decides.
+
+**Not measured yet:** the idle run with the real stick and the 7 real sensors (wave 6 step 6), and the Linux baselines, which CI's footprint job reports after the push (it now starts `mock-zwave` too).

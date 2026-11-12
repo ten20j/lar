@@ -2,10 +2,10 @@
   "schema": 1,
   "kind": "size",
   "git": {
-    "rev": "b0e74fb",
-    "dirty": false
+    "rev": "1342ada",
+    "dirty": true
   },
-  "date": "2026-11-12T05:47:13Z",
+  "date": "2026-11-12T14:57:39Z",
   "host": {
     "name": "jimMini",
     "os": "macOS 27.2",
@@ -31,6 +31,6 @@
     "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
   },
   "size": {
-    "stripped_bytes": 6738912
+    "stripped_bytes": 6738944
   }
 }
