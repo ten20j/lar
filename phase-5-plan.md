@@ -1,6 +1,6 @@
 # Lar Phase 5: implementation plan (Project Z: the Z-Wave sensors)
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 9, "the main plan"; Phase 4's write-back to revision 10 is still open) and the Phase 1–4 plans, whose code this builds on. Covers Project Z (main plan §7.1), moved forward from Phase 7 to Phase 5 at Jim's request. Drafted 2026-11-11. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: drafted, not started. See §17.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) (revision 9, "the main plan"; Phase 4's write-back to revision 10 is still open) and the Phase 1–4 plans, whose code this builds on. Covers Project Z (main plan §7.1), moved forward from Phase 7 to Phase 5 at Jim's request. Drafted 2026-11-11. The work is cut into small, parallel chunks, each one a Sonnet subagent can finish on its own. Status: every agent card merged (2026-11-12); the size decision, footprint runs, L0 steps 2–3, L1 and wave 6 remain. See §17.*
 
 ---
 
@@ -1149,3 +1149,15 @@ Restart the service only between runs: not within 10 minutes of 00:00 (midnight 
 ## 17. Progress log
 
 **2026-11-11:** drafted. Jim chose the sensors as the next phase and is fine re-pairing every Z-Wave device with Lar, so the plan generates new keys and pairs the sensors itself, and the HA VM stays off. The stick was found read-only from Claude's shell (§2.1). No code yet.
+
+**2026-11-11/12:** every agent card (F0, FR, CK, CC, PT, MK, PL, LK, S2, BS, DR, BK, IN, CL, E) is built by Sonnet worktree agents and merged into `main`. L0 step 1 is done (§2.2). Decisions and fixes beyond the cards:
+
+- **Extended NVM (0x3D) is allowed, read-only.** 700/800-series sticks can hold more than the 64 KiB that 0x2E's 16-bit offset reaches. `api.rs` has `nvm_ext` with no write form; `backup.rs` tries 0x3D first and falls back to 0x2E (as Z-Wave JS does). The mock answers both.
+- **Serial port fix (orchestrator):** macOS returns 0 bytes from a quiet non-blocking tty read (VMIN 0), and the link took that as "closed", so `Controller::open` failed on a pty and would have on the real stick. CL found it. A 0-byte read now ends the stream only when a zero-timeout `poll` reports a hang-up (rustix's `event` feature, no new crate). Two tests in `tests/port.rs` cover both cases.
+- **Wrong PIN fails at once:** IN sends KEX Fail 0x05 (Decrypt, checked in Z-Wave JS `shared.ts`) when the node's first frame under the temporary key doesn't decrypt, instead of waiting for TAI2 (240 s).
+- **`driver.rs` keeps the network keys** (`Inner.keys`) so pairing can send them; IN's change, accepted.
+- **Mock fixes:** Get Node Protocol Info sets the "specific class follows" bit (orchestrator); the pty descriptors are close-on-exec, so the spawned `lar` doesn't keep the pty open after `MockStick::close` (E).
+- **No outside vectors** for `mix_entropy` or a full S2 encapsulation: Z-Wave JS has none, and libs2's are under Silicon Labs' MSLA (CK checked network-key expand and the temp-key steps against them locally, not committed). L1's pilot pairing is the first independent check.
+- **Size:** the macOS release binary is 6,738,912 B, +4.13 % over the Phase 4 baseline (6,471,776 B), past the 3 % ratchet; `lar_plugin_zwave` is 127.6 KiB of `.text`. Waiting on Jim (§15). Startup and idle runs are still to do.
+
+**Open for L1:** which freeze event the Flood & Freeze sensor sends (CC: Heat 0x0C/0x0D "rapid temperature fall" aren't mapped; Power Management 0x0A/0x0B "replace battery" aren't either); how to start Classic pairing on it (§2.2); whether the stick needs the soft reset Z-Wave JS does after a 7.x NVM backup (function 0x08, not allowed here); `zwave-cli watch --capture` writes decoded events, not raw frames (the driver has no raw-frame hook), so step 9's fixture is decoded events unless a hook is added; the two automations name `kitchen_sink` placeholders that L1 replaces.
