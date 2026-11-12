@@ -72,7 +72,7 @@ From Claude's shell on the Mac (the default gateway is 192.168.68.1):
   - Client values seen: `online` is always a JSON boolean; `connection_type` `wired`, `band2_4`, `band5`, `band6`, `undefined`; `interface` `main`, `mlo` (Wi-Fi 7 multi-link), `iot`; MACs `AA-BB-…`.
   - Each `client_list` took about 3.4 s on the Deco (`default`: 66 kB of JSON), so one poll of four units is about 14 s. D48 is kept; the poll interval stays 30 s.
   - The anonymised answers are `plugins/deco/tests/fixtures/real_device_list.json` and `real_client_list.json` (only the fields Lar reads; names, MACs and IPs replaced). The scratch copies were deleted.
-- Not known yet: whether Lar's session and the Deco app sign each other out (Jim checks the app; wave 4 step 4).
+- Jim's Deco app was unaffected by L1's login: the app signs in with a different TP-Link account (a manager, not the owner Lar uses), so Lar's owner session and the app don't compete. Whether an *owner* app sign-in would end Lar's session is untested; D46's re-login and backoff cover it.
 
 ### 2.2 The protocol
 
