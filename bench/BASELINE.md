@@ -249,3 +249,24 @@ The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator a
 | Graceful shutdown | 90 ms | 91 ms | n/a | Includes the history flush |
 
 **Not like for like.** The LG plugin and its cloud connections arrived between the two runs, so this run can't separate history's cost from LG's. History's own cost comes from E's on/off pair on the CI workload: +0.64 MB of physical footprint (section above). The physical footprint rose 0.84 MB in all, which leaves about 0.2 MB for LG. The p50 RSS rose more than the footprint, which fits allocator and TLS buffers, as in earlier phases. To pin it down, a history-off run of the live config would be needed, but it would need a second hub on Jim's real devices and cloud tokens. The peak is still inside §3.
+
+## Phase 4: Deco presence
+
+*Measured 2026-11-11 17:00–17:37 PST on the same Mac mini, `release` profile, default features (now with `deco`), HAOS VM down. Workload: Phase 3's (`dev/ci-config` against local `mock-ntfy`, `mock-cloud` and a two-device `mock-dyson`, history on) plus `mock-deco` from `dev/ci-config/mock-deco.json`, polled every 30 s, two people tracked. Raw results: [`results/phase4/`](results/phase4/).*
+
+| Metric | Phase 4 | Phase 3 | §3 target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **6.47 MB** (6,471,776 B) | 6.19 MB | ≤ 15 MB | Under (+283 KB, +4.6 %) |
+| Idle RSS p50 / max / last (10 min), quiet run | **9.55 / 13.16 / 9.55 MB** | 5.996 / 8.880 / 5.767 MB | ≤ 20 MB | Under |
+| Idle RSS p50, first run (busy machine) | 10.96 MB | | | Not used for the baseline |
+| Physical footprint | **4.34 MB** (first run 4.29 MB) | 4.46 MB | n/a | Flat |
+| Idle CPU | 0.012 % of one core (first run 0.048 %) | 0.008 % | < 0.5 % | Under |
+| Threads | 3 | 3 | n/a | |
+| Startup to READY p50 / p95 (20 runs) | 10 / 19 ms | 133 / 139 ms | < 1 s | Under; the fast mode of the bimodal figure noted in Phase 3 |
+| Graceful shutdown | 25 ms | 91 ms | n/a | Includes the Deco logout |
+
+**Size.** `lar_plugin_deco` is 115.0 KiB of 4.3 MiB `.text` (2.6 %, `cargo bloat --profile bloat --crates`, beside the size result). `rsa`, `crypto_bigint`, `aes`, `cbc` and `md5` don't appear as crates of their own (inlined into the plugin or under `[Unknown]`). The binary grew 283 KB, over the 3 % ratchet; the `aarch64-apple-darwin` size baseline was raised on Jim's go-ahead (2026-11-11).
+
+**Memory.** Both Phase 4 runs hold RSS at 12.9–13.2 MB for the first ~4 minutes and then settle near 9 MB, where Phase 3's run settled near 5.5 MB. The physical footprint (what macOS charges the process) did not grow (4.34 vs 4.46 MB), so the RSS step is allocator pages touched and kept, most likely by decrypting and parsing the Deco's answers every 30 s, not live data. The first run overlapped the live service's upgrade and restarts, so the second, quiet run sets the new RSS baseline (9,551,872 B, +59 %), with 10.4 MB to spare under the 20 MB ceiling. The real Deco's answers are much larger than the mock's (four units, ~50–66 kB of JSON each per poll, §2.1 of the Phase 4 plan), so wave 4's live run is the number to watch.
+
+**Not measured yet:** the live idle run with the real Deco (Phase 4 plan §11 step 7), and the Linux baselines, which CI's footprint job reports after the push.
