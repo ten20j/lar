@@ -874,3 +874,7 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 **2026-11-11:** drafted. The password-free probe in §2.1 was run from Claude's shell. No code yet.
 
 **2026-11-11 (later):** F0, CR, MK, PA, PS, UI, CL, SE and PL merged (workspace: 1,014 tests, clippy and `cargo deny` clean; the workspace `rsa` gained the `pkcs1v15` feature). L0 done with Jim (§2.1). L1 done: the real login works; offline clients now have no unit and no `undefined` label. E running.
+
+**2026-11-11 evening (wave 4):** live. The service runs the Phase 4 binary (upgraded 17:04 PST; "Bootstrap failed: 5" again, fixed by the plain `launchctl bootstrap`). **The Local Network permission carried over this time**: the Dysons reconnected and the Deco answered with no change in System Settings. People (by phone; watches ignored for now, Jim's call): Jim `jimPhone`, Stacy `stacyPhone`, Halmi `iPhone`. All three `home` at the first poll; the restart test (17:08) left one `home` row each, no `unknown`. Footprint on the CI workload in `bench/BASELINE.md` (Phase 4 section); size and idle RSS baselines raised.
+- **Exit test, Jim (Wi-Fi off as a stand-in for leaving):** last seen 17:09:05; `not_home` at 17:19:22 (10 min 17 s: the grace period plus the next poll), `away_since` 17:09:05, `adult_home` stayed `on` (Stacy and Halmi home). Wi-Fi back about 17:29:55; `home` at 17:30:22, on Family room, 6 GHz.
+- Still to do: Stacy and Halmi each leave and return once (§11 step 6); the live idle run with the real Deco (step 7); main plan revision 10 (step 8); push.
