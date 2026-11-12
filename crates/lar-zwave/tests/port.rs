@@ -119,3 +119,45 @@ async fn open_live() {
     let port = SerialPort::open(&PathBuf::from(path)).unwrap();
     drop(port);
 }
+
+/// A quiet port is not the end of the stream: a read waits for the next byte (CL found that
+/// macOS returns 0 bytes from a quiet tty, which the link took as "closed").
+#[tokio::test]
+async fn quiet_port_waits_instead_of_ending() {
+    let (master, path) = pty();
+    let mut port = SerialPort::open(&path).unwrap();
+
+    rustix::io::write(&master, &[0x06]).unwrap();
+    let mut one = [0u8; 1];
+    tokio::time::timeout(Duration::from_secs(2), port.read_exact(&mut one))
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Nothing more is sent: the read must still be waiting after 300 ms.
+    let mut buf = [0u8; 8];
+    let quiet = tokio::time::timeout(Duration::from_millis(300), port.read(&mut buf)).await;
+    assert!(quiet.is_err(), "a quiet port returned {quiet:?}");
+
+    // And the next byte still arrives.
+    rustix::io::write(&master, &[0x15]).unwrap();
+    let n = tokio::time::timeout(Duration::from_secs(2), port.read(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&buf[..n], &[0x15]);
+}
+
+/// When the other side goes away (here: the pty master closes), a read ends with 0 bytes.
+#[tokio::test]
+async fn hang_up_ends_the_stream() {
+    let (master, path) = pty();
+    let mut port = SerialPort::open(&path).unwrap();
+    drop(master);
+    let mut buf = [0u8; 8];
+    let n = tokio::time::timeout(Duration::from_secs(1), port.read(&mut buf))
+        .await
+        .expect("a hung-up port must not wait forever")
+        .unwrap_or(0);
+    assert_eq!(n, 0);
+}
