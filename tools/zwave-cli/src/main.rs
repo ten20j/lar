@@ -3,6 +3,12 @@
 //! F0 only defines the command line. Card CL adds `info`, `backup`, `keys` and `watch` (with
 //! `port.rs`); card IN adds `include` and `exclude` (in `pair.rs`).
 
+mod backup;
+mod info;
+mod keys;
+mod port;
+mod watch;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -92,12 +98,19 @@ fn parse_duration(text: &str) -> Result<Duration, String> {
     Ok(Duration::from_secs(seconds))
 }
 
-fn main() -> anyhow::Result<()> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let port = cli.port.as_deref();
     match cli.command {
-        Command::Info | Command::Backup { .. } | Command::Keys { .. } | Command::Watch { .. } => {
-            todo!("card CL")
-        }
+        Command::Info => info::run(port).await,
+        Command::Backup { file, force } => backup::run(port, &file, force).await,
+        Command::Keys { secrets } => keys::run(&secrets),
+        Command::Watch {
+            secrets,
+            capture,
+            duration,
+        } => watch::run(port, secrets.as_deref(), capture.as_deref(), duration).await,
         Command::Include { .. } | Command::Exclude { .. } => todo!("card IN"),
     }
 }
