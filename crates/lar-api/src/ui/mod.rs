@@ -165,6 +165,30 @@ pub fn routes() -> Router<ApiState> {
 
 // ---- formatting helpers ----
 
+/// The two words for a binary sensor's `on` and `off`, chosen by its `device_class`
+/// (`Open` and `Closed` for a door). `None` means show the state as it is.
+type Words = Option<(&'static str, &'static str)>;
+
+fn words_for(attrs: &lar_plugin_api::Attributes) -> Words {
+    match attrs.get("device_class").and_then(Value::as_str) {
+        Some("door") => Some(("Open", "Closed")),
+        _ => None,
+    }
+}
+
+/// The person-friendly form of a state. Any state other than `on` and `off` stays as it is.
+fn word_for(words: Words, state: &str) -> String {
+    match (words, state) {
+        (Some((on, _)), "on") => on.into(),
+        (Some((_, off)), "off") => off.into(),
+        _ => state.into(),
+    }
+}
+
+fn state_label(s: &lar_plugin_api::State) -> String {
+    word_for(words_for(&s.attributes), &s.state)
+}
+
 fn local(ts: jiff::Timestamp) -> String {
     ts.to_zoned(jiff::tz::TimeZone::system())
         .strftime("%Y-%m-%d %H:%M:%S %Z")
@@ -317,6 +341,7 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
             json!({
                 "id": s.entity_id.as_str(),
                 "state": s.state,
+                "label": state_label(&s),
                 "changed": local(s.last_changed),
                 "changed_utc": utc(s.last_changed),
             })
@@ -883,6 +908,7 @@ async fn entity_page(
         Some(h) => {
             let base = format!("/ui/entities/{}", percent_encode(entity_id));
             let tz = jiff::tz::TimeZone::system();
+            let words = words_for(&st.attributes);
             Some(
                 history::section(
                     h.as_ref(),
@@ -891,6 +917,7 @@ async fn entity_page(
                     jiff::Timestamp::now(),
                     &tz,
                     &base,
+                    words,
                 )
                 .await,
             )
@@ -906,6 +933,7 @@ async fn entity_page(
             "e": {
                 "id": st.entity_id.as_str(),
                 "state": st.state,
+                "label": state_label(&st),
                 "changed": local(st.last_changed),
                 "changed_utc": utc(st.last_changed),
                 "updated": local(st.last_updated),

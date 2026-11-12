@@ -255,7 +255,9 @@ impl Dishwasher {
             .door
             .as_deref()
             .map(|d| on_off(keys::enum_value(d) == "open"));
-        out.push((&i.door, state(door), Attributes::new()));
+        let mut door_attrs = Attributes::new();
+        door_attrs.insert("device_class".into(), json!("door"));
+        out.push((&i.door, state(door), door_attrs));
         out.push((
             &i.remote_start,
             state(self.remote_start.map(on_off)),

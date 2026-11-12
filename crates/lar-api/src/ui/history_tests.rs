@@ -157,7 +157,7 @@ fn numbers() {
 fn rows() {
     let tz = la();
     let r = row("2026-11-08T16:45:00Z", Recorded::Num(67.7), None, None);
-    let j = row_json(&r, &tz);
+    let j = row_json(&r, &tz, None);
     assert_eq!(j["time"], "2026-11-08 08:45:00");
     assert_eq!(j["value"], "67.7 °F");
     assert_eq!(j["detail"], "");
@@ -168,14 +168,38 @@ fn rows() {
         Some("2026-11-08T12:03:00Z"),
         None,
     );
-    assert_eq!(row_json(&r, &tz)["detail"], "Lasted 2h 3m");
+    assert_eq!(row_json(&r, &tz, None)["detail"], "Lasted 2h 3m");
     let r = row(
         "2026-11-08T10:00:00Z",
         Recorded::Text("heat".into()),
         None,
         None,
     );
-    assert_eq!(row_json(&r, &tz)["detail"], "still");
+    assert_eq!(row_json(&r, &tz, None)["detail"], "still");
+
+    // A door's `on` and `off` read as Open and Closed; other text is left alone.
+    let door = Some(("Open", "Closed"));
+    let r = row(
+        "2026-11-08T10:00:00Z",
+        Recorded::Text("on".into()),
+        None,
+        None,
+    );
+    assert_eq!(row_json(&r, &tz, door)["value"], "Open");
+    let r = row(
+        "2026-11-08T10:00:00Z",
+        Recorded::Text("off".into()),
+        None,
+        None,
+    );
+    assert_eq!(row_json(&r, &tz, door)["value"], "Closed");
+    let r = row(
+        "2026-11-08T10:00:00Z",
+        Recorded::Text("heat".into()),
+        None,
+        None,
+    );
+    assert_eq!(row_json(&r, &tz, door)["value"], "heat");
 
     let stat = Stat {
         start: ts("2026-11-08T10:00:00Z"),
@@ -190,11 +214,11 @@ fn rows() {
         None,
         Some(stat),
     );
-    assert_eq!(row_json(&r, &tz)["value"], "67.79 °F");
+    assert_eq!(row_json(&r, &tz, None)["value"], "67.79 °F");
     assert_eq!(
-        row_json(&r, &tz)["detail"],
+        row_json(&r, &tz, None)["detail"],
         "hourly mean, min 67.5 °F, max 68.1 °F"
     );
     let r = row("2026-11-08T10:00:00Z", Recorded::Gap, None, None);
-    assert_eq!(row_json(&r, &tz)["value"], "unavailable");
+    assert_eq!(row_json(&r, &tz, None)["value"], "unavailable");
 }

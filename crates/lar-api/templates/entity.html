@@ -5,7 +5,7 @@
 {% if done %}<p class="notice" role="status">Done: {{ done }}</p>{% endif %}
 {% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
 <table>
-<tr><th>State</th><td>{{ e.state }}</td></tr>
+<tr><th>State</th><td>{{ e.label }}{% if e.label != e.state %} <span class="muted">({{ e.state }})</span>{% endif %}</td></tr>
 <tr><th>Last changed</th><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
 <tr><th>Last updated</th><td><time datetime="{{ e.updated_utc }}">{{ e.updated }}</time></td></tr>
 <tr><th>Plugin</th><td>{% if e.owner %}<a href="/ui/plugins/{{ e.owner|urlencode }}">{{ e.owner }}</a>{% else %}<span class="muted">none</span>{% endif %}</td></tr>

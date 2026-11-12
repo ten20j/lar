@@ -394,7 +394,9 @@ where
                 let out = match node {
                     Some(n) => vec![
                         if n.listening { 0xD3 } else { 0x53 },
-                        0x00,
+                        // Bit 2: a specific device class follows (Z-Wave JS
+                        // `GetNodeProtocolInfoMessages.ts`, `hasSpecificDeviceClass`).
+                        0x04,
                         0x00,
                         0x04,
                         n.generic,

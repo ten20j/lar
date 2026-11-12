@@ -223,14 +223,14 @@ fn local_time(ts: Timestamp, tz: &TimeZone) -> String {
 }
 
 /// One table row as template data.
-pub(super) fn row_json(row: &ReadingRow, tz: &TimeZone) -> Value {
+pub(super) fn row_json(row: &ReadingRow, tz: &TimeZone, words: super::Words) -> Value {
     let value = match &row.value {
         // An hourly mean is a computed value: two decimals are plenty (69.79, not 69.789).
         Recorded::Num(v) if row.hourly.is_some() => {
             with_unit((v * 100.0).round() / 100.0, &row.unit)
         }
         Recorded::Num(v) => with_unit(*v, &row.unit),
-        Recorded::Text(t) => t.clone(),
+        Recorded::Text(t) => super::word_for(words, t),
         Recorded::Gap => "unavailable".to_string(),
     };
     let detail = if let Some(h) = &row.hourly {
@@ -272,6 +272,7 @@ pub(super) async fn section(
     now: Timestamp,
     tz: &TimeZone,
     base: &str,
+    words: super::Words,
 ) -> Value {
     let ranges: Vec<Value> = RANGES
         .iter()
@@ -320,6 +321,7 @@ pub(super) async fn section(
         end,
         now,
         tz: tz.clone(),
+        words,
     };
     out["svg"] = json!(svg::render(&data, &view));
     out["note"] = json!(note);
@@ -338,7 +340,7 @@ pub(super) async fn section(
             out["rows"] = json!(
                 page.rows
                     .iter()
-                    .map(|r| row_json(r, tz))
+                    .map(|r| row_json(r, tz, words))
                     .collect::<Vec<_>>()
             );
             out["newer"] = json!(newer);

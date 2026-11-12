@@ -16,6 +16,7 @@ fn view(hours: i64) -> ChartView {
         end,
         now: end + SignedDuration::from_hours(1),
         tz: TimeZone::get("America/Los_Angeles").unwrap(),
+        words: None,
     }
 }
 
@@ -240,4 +241,16 @@ fn human_bytes_units() {
     assert_eq!(human_bytes(12_345_678), "12.3 MB");
     assert_eq!(human_bytes(1_500_000_000), "1.5 GB");
     assert_eq!(human_bytes(999_999), "1.0 MB");
+}
+
+#[test]
+fn timeline_shows_door_words() {
+    let data = ChartData::Timeline {
+        segments: vec![seg(0, 20, "on"), seg(20, 40, "off")],
+    };
+    let mut v = view(1);
+    v.words = Some(("Open", "Closed"));
+    let svg = render(&data, &v);
+    assert!(svg.contains("Open") && svg.contains("Closed"), "{svg}");
+    assert!(!svg.contains(">on<") && !svg.contains(">off<"), "{svg}");
 }

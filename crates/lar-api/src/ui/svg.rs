@@ -17,6 +17,8 @@ pub struct ChartView {
     pub now: Timestamp,
     /// The zone for axis labels and tooltips.
     pub tz: TimeZone,
+    /// Words to show in place of `on` and `off` (for example a door's Open and Closed).
+    pub words: super::Words,
 }
 
 const PLOT_L: f64 = 56.0;
@@ -332,7 +334,7 @@ impl Ctx<'_> {
                  <title>{}: {} \u{2013} {} ({})</title></rect>",
                 class_of(&s.state),
                 (x1 - x0).max(0.0),
-                esc(&s.state),
+                esc(&super::word_for(self.view.words, &s.state)),
                 self.fmt_time(s.start, "%H:%M"),
                 self.fmt_time(s.end, "%H:%M"),
                 fmt_duration(s.end.as_second() - s.start.as_second())
@@ -352,7 +354,7 @@ impl Ctx<'_> {
                 i % PALETTE,
                 ly - 9.0,
                 lx + 14.0,
-                esc(state)
+                esc(&super::word_for(self.view.words, state))
             );
             lx += w;
         }
