@@ -8,7 +8,7 @@ use lar_plugin_api::slugify;
 use serde::{Deserialize, Serialize};
 
 use crate::config::PersonConfig;
-use crate::model::{Client, Connection, Mac};
+use crate::model::{Client, Mac};
 
 /// A tracker's state, as published.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,17 +107,6 @@ pub struct Presence {
     seen_at_last_take: BTreeSet<String>,
 }
 
-/// Same text as `Connection::label`; kept here so these rules do not wait on card PA.
-fn connection_label(c: &Connection) -> String {
-    match c {
-        Connection::Wired => "wired".to_string(),
-        Connection::Band2_4 => "2.4 GHz".to_string(),
-        Connection::Band5 => "5 GHz".to_string(),
-        Connection::Band6 => "6 GHz".to_string(),
-        Connection::Other(s) => s.clone(),
-    }
-}
-
 impl Presence {
     /// Starts from what was saved before the restart.
     pub fn new(
@@ -189,7 +178,7 @@ impl Presence {
                     mac: c.mac,
                     ip: c.ip.clone(),
                     unit: c.unit.and_then(|u| unit_names.get(&u).cloned()),
-                    connection: Some(connection_label(&c.connection)),
+                    connection: Some(c.connection.label()),
                 },
             );
         }
