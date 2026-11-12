@@ -1,0 +1,10 @@
+# zwave-cli watch capture, home DEADBEEF
+2026-11-12T20:15:01.100000Z frame node=3 cc=battery rssi=-72 wire=800350
+2026-11-12T20:15:01.101000Z event node   3 plain battery 80%
+2026-11-12T20:15:02.200000Z frame node=9 cc=security_2 rssi=-61 wire=9f0104
+2026-11-12T20:15:02.201000Z event node   9 heard (nothing to report)
+2026-11-12T20:15:02.900000Z frame node=9 cc=security_2 key=s2_authenticated rssi=-61 wire=9f03070000000102030405060708090a0b0c0d0e0f1011121314151617 plain=6c0105097105000000ff061600
+2026-11-12T20:15:02.901000Z event node   9 s2_authenticated door_open (notification 0x06 event 0x16) params=
+2026-11-12T20:15:03.400000Z frame node=9 cc=security_2 rssi=-62 wire=9f0308
+2026-11-12T20:15:04.000000Z frame node=9 cc=wake_up wire=8407
+2026-11-12T20:15:05.000000Z frame node=12 cc=0x30 wire=3003ff

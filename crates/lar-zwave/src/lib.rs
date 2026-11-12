@@ -15,7 +15,9 @@ mod inclusion;
 #[doc(hidden)]
 pub mod testing;
 
-pub use driver::{Controller, ControllerConfig, ControllerInfo, Event, NodeInfo, NodeStats};
+pub use driver::{
+    Controller, ControllerConfig, ControllerInfo, Event, NodeInfo, NodeStats, RawFrame,
+};
 pub use inclusion::{Included, InclusionUi, Removed};
 pub use security::bootstrap::GrantPolicy;
 pub use serial::link::Timings;

@@ -1,7 +1,8 @@
 //! `zwave-cli watch`: one line per frame heard from a node.
 //!
-//! The driver has no public way to see raw frames, so `--capture` records the decoded events
-//! with the bytes they still carry (see the contract change request in card CL's report).
+//! `--capture FILE` writes two kinds of line: `frame` lines (the bytes of each command, from
+//! `Controller::subscribe_raw`) and `event` lines (what the driver made of them). The format of a
+//! `frame` line is read back by `lar_zwave::testing::parse_capture_line`.
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -9,9 +10,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Context;
-use lar_zwave::Event;
+use lar_zwave::cc::ids;
 use lar_zwave::cc::{Report, event_name};
 use lar_zwave::security::Keys;
+use lar_zwave::security::s2::KeyRef;
+use lar_zwave::{Event, RawFrame};
 
 use crate::{keys, port};
 
@@ -42,6 +45,16 @@ pub(crate) async fn run(
         None => None,
     };
     let (ctrl, mut events) = port::open_controller(&path, keys).await?;
+    // Without --capture nobody subscribes, so the driver copies no frames.
+    let mut raw = capture.as_ref().map(|_| ctrl.subscribe_raw());
+    if let Some(file) = capture.as_mut() {
+        writeln!(
+            file,
+            "# zwave-cli watch capture, home {}",
+            ctrl.info().home_id
+        )
+        .context("writing the capture file")?;
+    }
     eprintln!("Watching {}. Press Ctrl-C to stop.", path.display());
 
     let deadline = async {
@@ -54,13 +67,26 @@ pub(crate) async fn run(
     let mut closed = false;
     loop {
         tokio::select! {
+            biased;
             () = &mut deadline => break,
             _ = tokio::signal::ctrl_c() => break,
+            // Biased: the driver shows a frame before it sends its event, so the frame line comes first.
+            Some(frame) = async {
+                match raw.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let Some(file) = capture.as_mut() {
+                    writeln!(file, "{} {}", timestamp(), frame_line(&frame))
+                        .context("writing the capture file")?;
+                }
+            }
             event = events.recv() => match event {
                 Some(event) => {
                     println!("{} {}", clock(), describe(&event));
                     if let Some(file) = capture.as_mut() {
-                        writeln!(file, "{} {}", timestamp(), capture_line(&event))
+                        writeln!(file, "{} event {}", timestamp(), capture_line(&event))
                             .context("writing the capture file")?;
                     }
                 }
@@ -132,6 +158,52 @@ fn report_text(report: &Report) -> String {
     }
 }
 
+/// The name of a command class, from its id byte.
+fn cc_name(id: u8) -> String {
+    match id {
+        ids::BASIC => "basic".into(),
+        ids::BINARY_SENSOR => "binary_sensor".into(),
+        ids::DEVICE_RESET_LOCALLY => "device_reset_locally".into(),
+        ids::SUPERVISION => "supervision".into(),
+        ids::NOTIFICATION => "notification".into(),
+        ids::BATTERY => "battery".into(),
+        ids::WAKE_UP => "wake_up".into(),
+        ids::ASSOCIATION => "association".into(),
+        ids::MULTI_CHANNEL_ASSOCIATION => "multi_channel_association".into(),
+        ids::SECURITY_2 => "security_2".into(),
+        other => format!("0x{other:02X}"),
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A `frame` capture line without its time: `frame node=9 cc=security_2 key=s2_authenticated
+/// rssi=-61 wire=9f03... plain=7105...`. `cc` names the inner command when there is one.
+/// Frames from the driver hold no keys; Lar's own frames and nonce inputs are never shown.
+pub(crate) fn frame_line(frame: &RawFrame) -> String {
+    let shown = frame.plain.as_deref().unwrap_or(&frame.wire);
+    let mut line = format!(
+        "frame node={} cc={}",
+        frame.node,
+        shown.first().map_or_else(|| "none".into(), |b| cc_name(*b))
+    );
+    match frame.key {
+        Some(KeyRef::Class(c)) => line.push_str(&format!(" key={}", c.name())),
+        Some(KeyRef::Temp) => line.push_str(" key=temp"),
+        None => {}
+    }
+    if let Some(rssi) = frame.rssi {
+        line.push_str(&format!(" rssi={rssi}"));
+    }
+    line.push_str(&format!(" wire={}", hex(&frame.wire)));
+    if let Some(plain) = &frame.plain {
+        line.push_str(&format!(" plain={}", hex(plain)));
+    }
+    line
+}
+
 /// A capture line: the decoded event, plus `params=` hex for a notification.
 pub(crate) fn capture_line(event: &Event) -> String {
     let mut line = describe(event);
@@ -140,8 +212,7 @@ pub(crate) fn capture_line(event: &Event) -> String {
         ..
     } = event
     {
-        let hex: String = params.iter().map(|b| format!("{b:02x}")).collect();
-        line.push_str(&format!(" params={hex}"));
+        line.push_str(&format!(" params={}", hex(params)));
     }
     line
 }
@@ -166,6 +237,31 @@ mod tests {
         assert!(
             text.contains("node   9 s2_authenticated door_open"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn a_frame_line_has_the_wire_bytes_and_the_plain_ones_when_known() {
+        let plain = RawFrame {
+            node: 3,
+            rssi: None,
+            wire: vec![0x80, 0x03, 0x50],
+            plain: None,
+            key: None,
+        };
+        assert_eq!(frame_line(&plain), "frame node=3 cc=battery wire=800350");
+        let secure = RawFrame {
+            node: 9,
+            rssi: Some(-61),
+            wire: vec![0x9F, 0x03, 0xAA],
+            plain: Some(vec![0x71, 0x05]),
+            key: Some(KeyRef::Class(
+                lar_zwave::security::SecurityClass::S2Authenticated,
+            )),
+        };
+        assert_eq!(
+            frame_line(&secure),
+            "frame node=9 cc=notification key=s2_authenticated rssi=-61 wire=9f03aa plain=7105"
         );
     }
 

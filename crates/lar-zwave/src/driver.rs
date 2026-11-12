@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -126,6 +126,40 @@ pub enum Event {
     },
 }
 
+/// One command heard from a node, for tools that want the frames themselves (`zwave-cli watch
+/// --capture`). Frames the pairing code takes over (see `route_node`) are not shown here.
+///
+/// `wire` is the command as it arrived: for an encrypted frame, the S2 ciphertext with its
+/// headers. `plain` is the inner command after S2 was removed (and before Supervision is
+/// removed), set only when decryption worked; `key` then says which key did it, and is `None`
+/// for a frame that was not encrypted. Decrypted bytes are private: never log them above `trace`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RawFrame {
+    /// The node that sent the frame.
+    pub node: NodeId,
+    /// Signal strength in dBm, if the stick reported it.
+    pub rssi: Option<i8>,
+    /// The command as it arrived.
+    pub wire: Vec<u8>,
+    /// The inner command after S2, when decryption worked.
+    pub plain: Option<Vec<u8>>,
+    /// The key that decrypted the frame, if one did.
+    pub key: Option<KeyRef>,
+}
+
+impl std::fmt::Debug for RawFrame {
+    // Lengths only: `plain` is decrypted sensor data (rule 6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawFrame")
+            .field("node", &self.node)
+            .field("rssi", &self.rssi)
+            .field("wire_len", &self.wire.len())
+            .field("plain_len", &self.plain.as_ref().map(Vec::len))
+            .field("key", &self.key)
+            .finish()
+    }
+}
+
 /// Serial API Setup sub-command: choose the node id size.
 const SETUP_NODE_ID_TYPE: u8 = 0x80;
 /// Serial API Setup sub-command: read the RF region.
@@ -136,6 +170,9 @@ const TX_OPTIONS: u8 = 0x25;
 const NONCE_WAIT: Duration = Duration::from_secs(10);
 /// How many events may wait for the reader.
 const EVENT_QUEUE: usize = 256;
+/// How many raw frames may wait for the subscriber. A full queue drops the new frame (counted),
+/// because a slow capture file must never slow the driver down.
+const RAW_QUEUE: usize = 256;
 
 /// What the driver counts for one node.
 #[derive(Default)]
@@ -193,6 +230,8 @@ pub(crate) struct Inner {
     outbox: Mutex<HashMap<NodeId, Outbox>>,
     route: Mutex<Option<(NodeId, mpsc::UnboundedSender<Vec<u8>>)>>,
     status: Mutex<Option<mpsc::UnboundedSender<Frame>>>,
+    raw: Mutex<Option<mpsc::Sender<RawFrame>>>,
+    raw_dropped: AtomicU64,
 }
 
 /// While alive, frames from one node go to the pairing code instead of the event stream.
@@ -235,6 +274,30 @@ impl Inner {
         let (tx, rx) = mpsc::unbounded_channel();
         *lock(&self.status) = Some(tx);
         (rx, StatusGuard(self.clone()))
+    }
+
+    /// Shows a frame to the raw subscriber, if there is one. With none, nothing is cloned.
+    fn tap(
+        &self,
+        node: NodeId,
+        rssi: Option<i8>,
+        wire: &[u8],
+        plain: Option<&[u8]>,
+        key: Option<KeyRef>,
+    ) {
+        let Some(tx) = lock(&self.raw).clone() else {
+            return;
+        };
+        let frame = RawFrame {
+            node,
+            rssi,
+            wire: wire.to_vec(),
+            plain: plain.map(<[u8]>::to_vec),
+            key,
+        };
+        if tx.try_send(frame).is_err() {
+            self.raw_dropped.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// D63: records a node's class; plain reports from it are dropped from now on.
@@ -420,14 +483,21 @@ impl Inner {
         {
             return true;
         }
-        self.process(node, &cmd.payload, events).await
+        self.process(node, cmd.rssi, &cmd.payload, events).await
     }
 
     /// Turns one command from a node into exactly one event, after sending what the node needs.
-    async fn process(&self, node: NodeId, payload: &[u8], ev: &mpsc::Sender<Event>) -> bool {
+    async fn process(
+        &self,
+        node: NodeId,
+        rssi: Option<i8>,
+        payload: &[u8],
+        ev: &mpsc::Sender<Event>,
+    ) -> bool {
         if payload.first() == Some(&ids::SECURITY_2) {
-            return self.process_s2(node, payload, ev).await;
+            return self.process_s2(node, rssi, payload, ev).await;
         }
+        self.tap(node, rssi, payload, None, None);
         if lock(&self.s2).class_of(node).is_some() {
             // D64: nobody can fake a state without the key.
             self.count(node, |c| c.plain_dropped += 1);
@@ -437,8 +507,20 @@ impl Inner {
         self.deal(node, payload, None, ev).await
     }
 
-    async fn process_s2(&self, node: NodeId, payload: &[u8], ev: &mpsc::Sender<Event>) -> bool {
+    async fn process_s2(
+        &self,
+        node: NodeId,
+        rssi: Option<i8>,
+        payload: &[u8],
+        ev: &mpsc::Sender<Event>,
+    ) -> bool {
         let outcome = lock(&self.s2).receive(node, payload);
+        match &outcome {
+            Outcome::Decrypted { key, plain } => {
+                self.tap(node, rssi, payload, Some(plain), Some(*key));
+            }
+            _ => self.tap(node, rssi, payload, None, None),
+        }
         match outcome {
             Outcome::Decrypted { key, plain } => {
                 let class = match key {
@@ -578,6 +660,8 @@ impl Controller {
             outbox: Mutex::new(HashMap::new()),
             route: Mutex::new(None),
             status: Mutex::new(None),
+            raw: Mutex::new(None),
+            raw_dropped: AtomicU64::new(0),
         });
         let (events, event_rx) = mpsc::channel(EVENT_QUEUE);
         tokio::spawn(receive_loop(inner.clone(), frames, events));
@@ -587,6 +671,21 @@ impl Controller {
     /// What the stick said at start-up.
     pub fn info(&self) -> ControllerInfo {
         self.inner.info.clone()
+    }
+
+    /// Sends a copy of every command heard from a node to the returned receiver (see
+    /// [`RawFrame`]). A later call replaces the earlier subscriber. With no subscriber the driver
+    /// does no extra work. The queue is bounded: when the reader falls behind, new frames are
+    /// dropped and counted in [`Controller::raw_dropped`], so the driver never waits for it.
+    pub fn subscribe_raw(&self) -> mpsc::Receiver<RawFrame> {
+        let (tx, rx) = mpsc::channel(RAW_QUEUE);
+        *lock(&self.inner.raw) = Some(tx);
+        rx
+    }
+
+    /// How many raw frames were dropped because the subscriber was too slow.
+    pub fn raw_dropped(&self) -> u64 {
+        self.inner.raw_dropped.load(Ordering::Relaxed)
     }
 
     /// Counters for every node heard from so far.
