@@ -67,7 +67,12 @@ From Claude's shell on the Mac (the default gateway is 192.168.68.1):
 
   Satellites sit on 192.168.71.x while the main unit is 192.168.68.1, so the LAN is wider than a /24; Lar only talks to the main unit. The app shows unit MACs with dashes in upper case (`60-83-E7-72-B4-08`). `deco_password` is in `secrets.yaml` (mode 0600), typed by Jim.
 - Nothing else logs in to the Deco locally (L0 step 4). Jim uses the Deco app on his phone, signed in as the owner.
-- Not known yet (L1): whether the owner password logs in locally, and whether Lar's session and the app's sign each other out.
+- **L1 (2026-11-11, one run of `login_live`):** the owner password logs in locally over plain HTTP on the first try (one login, `sysauth` cookie set). `device_list` returned the four units with `role` `master`/`slave`, MACs as `AA-BB-…` (dashes, upper case), and `nickname` sometimes a plain name (`Hallway`, `Laundry`) rather than a preset key (`family_room`, `back_yard`). `connection_type` on a unit is a list (`band2_4`, `band5`, `band6`, `band5_1`).
+  - `client_list` for each unit and for `default` all answered. **Every list repeats the same 121 remembered offline devices** (`online: false`, `ip: ""`, `connection_type: "undefined"`); only the online ones (16 + 11 + 6 + 3 = 36, equal to `default`'s 36) are split between units. So an offline client is on no unit, and the UI counts online devices only.
+  - Client values seen: `online` is always a JSON boolean; `connection_type` `wired`, `band2_4`, `band5`, `band6`, `undefined`; `interface` `main`, `mlo` (Wi-Fi 7 multi-link), `iot`; MACs `AA-BB-…`.
+  - Each `client_list` took about 3.4 s on the Deco (`default`: 66 kB of JSON), so one poll of four units is about 14 s. D48 is kept; the poll interval stays 30 s.
+  - The anonymised answers are `plugins/deco/tests/fixtures/real_device_list.json` and `real_client_list.json` (only the fields Lar reads; names, MACs and IPs replaced). The scratch copies were deleted.
+- Not known yet: whether Lar's session and the Deco app sign each other out (Jim checks the app; wave 4 step 4).
 
 ### 2.2 The protocol
 
@@ -867,3 +872,5 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 ## 15. Progress log
 
 **2026-11-11:** drafted. The password-free probe in §2.1 was run from Claude's shell. No code yet.
+
+**2026-11-11 (later):** F0, CR, MK, PA, PS, UI, CL, SE and PL merged (workspace: 1,014 tests, clippy and `cargo deny` clean; the workspace `rsa` gained the `pkcs1v15` feature). L0 done with Jim (§2.1). L1 done: the real login works; offline clients now have no unit and no `undefined` label. E running.

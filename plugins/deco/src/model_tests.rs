@@ -131,7 +131,12 @@ fn clients_main_list() {
     let clients = main_clients();
     assert_eq!(clients.len(), 5, "the client with a bad MAC is skipped");
     let unit = Some(mac("60:83:e7:72:b4:08"));
-    assert!(clients.iter().all(|c| c.unit == unit));
+    assert!(
+        clients
+            .iter()
+            .all(|c| c.unit == if c.online { unit } else { None }),
+        "offline clients are on no unit"
+    );
 
     let phone = by_name(&clients, "Jim's iPhone");
     assert_eq!(phone.mac, mac("aa:bb:cc:00:00:01"), "dashed upper-case MAC");
@@ -218,4 +223,60 @@ fn real_client_list_parses_when_present() {
     let list = result["client_list"].as_array().expect("client_list array");
     let clients = parse_clients(result, None).expect("real answer parses");
     assert_eq!(clients.len(), list.len(), "every real MAC is valid");
+}
+
+/// L1's anonymised capture of Jim's Deco (2026-11-11): the `default` client list.
+fn real_clients() -> Vec<Client> {
+    let text = include_str!("../tests/fixtures/real_client_list.json");
+    let value: Value = serde_json::from_str(text).unwrap();
+    parse_clients(&value, Some(Mac::parse("02-00-00-00-01-03").unwrap())).unwrap()
+}
+
+#[test]
+fn real_client_list_matches_what_l1_saw() {
+    let clients = real_clients();
+    assert_eq!(clients.len(), 157);
+    let online: Vec<&Client> = clients.iter().filter(|c| c.online).collect();
+    assert_eq!(online.len(), 36);
+    // Online clients keep the unit they were asked for, an IPv4 address and a known band.
+    for c in &online {
+        assert!(c.unit.is_some());
+        assert!(c.ip.is_some(), "{c:?}");
+        assert!(!matches!(c.connection, Connection::Other(_)), "{c:?}");
+    }
+    // Remembered offline clients: no unit, no IP, and no "undefined" connection label.
+    for c in clients.iter().filter(|c| !c.online) {
+        assert_eq!(c.unit, None);
+        assert_eq!(c.ip, None);
+        assert_eq!(c.connection.label(), "");
+    }
+    assert_eq!(clients[0].name, "Client 1");
+    let interfaces: std::collections::BTreeSet<&str> =
+        clients.iter().map(|c| c.interface.as_str()).collect();
+    assert_eq!(interfaces, ["iot", "main", "mlo"].into_iter().collect());
+}
+
+#[test]
+fn real_device_list_parses() {
+    let text = include_str!("../tests/fixtures/real_device_list.json");
+    let value: Value = serde_json::from_str(text).unwrap();
+    let units = parse_units(&value).unwrap();
+    assert_eq!(units.len(), 4);
+    assert_eq!(units.iter().filter(|u| u.main).count(), 1);
+    let models: Vec<&str> = units.iter().map(|u| u.model.as_str()).collect();
+    assert_eq!(models, ["XE75", "BE63", "BE63", "X20-Outdoor"]);
+    let main = units.iter().find(|u| u.main).unwrap();
+    assert_eq!(main.model, "BE63");
+    assert_eq!(main.firmware, "1.3.5 Build 26071712 Rel. 18941");
+    assert_eq!(units[0].name, "Unit 1");
+    assert_eq!(
+        units[1].name, "Unit 2",
+        "a preset key such as unit_2 becomes `Unit 2`"
+    );
+}
+
+#[test]
+fn band5_variants_and_undefined() {
+    assert_eq!(Connection::parse("band5_1"), Connection::Band5);
+    assert_eq!(Connection::parse("undefined").label(), "");
 }

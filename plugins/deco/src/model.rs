@@ -75,13 +75,16 @@ pub enum Connection {
 }
 
 impl Connection {
-    /// `wired`, `band2_4`, `band5`, `band6`; anything else is `Other(s)`.
+    /// `wired`, `band2_4`, `band5` (and `band5_1`/`band5_2`), `band6`; `undefined` is `Other("")`;
+    /// anything else is `Other(s)`.
     pub fn parse(s: &str) -> Connection {
         match s {
             "wired" => Connection::Wired,
             "band2_4" => Connection::Band2_4,
-            "band5" => Connection::Band5,
+            "band5" | "band5_1" | "band5_2" => Connection::Band5,
             "band6" => Connection::Band6,
+            // L1: offline clients have `connection_type: "undefined"`.
+            "undefined" => Connection::Other(String::new()),
             other => Connection::Other(other.to_string()),
         }
     }
@@ -190,15 +193,18 @@ pub fn parse_clients(
             tracing::debug!("skipping a client without a valid MAC");
             continue;
         };
+        // The Deco can leave `online` out; a listed client is then taken as online.
+        let online = item.get("online").and_then(|v| v.as_bool()).unwrap_or(true);
         clients.push(Client {
             mac,
             name: text(item, "name").map(decode_name).unwrap_or_default(),
             ip: valid_ip(item, "ip"),
-            // The Deco may leave `online` out; a listed client is then taken as online.
-            online: item.get("online").and_then(|v| v.as_bool()).unwrap_or(true),
+            online,
             connection: Connection::parse(text(item, "connection_type").unwrap_or_default()),
             interface: text(item, "interface").unwrap_or_default().to_string(),
-            unit,
+            // L1: the real Deco lists every remembered offline device under every unit, so an
+            // offline client is not on the unit it was listed under.
+            unit: if online { unit } else { None },
         });
     }
     Ok(clients)

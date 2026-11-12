@@ -108,7 +108,7 @@ fn str_of(v: &Value, key: &str) -> String {
 
 /// Turns the `deco.clients` answer into one table per unit. Clients keep the order they came in
 /// (the plugin sorts them); units keep their order too, and any client whose unit is not listed
-/// gets a table of its own.
+/// gets a table of its own (offline clients have no unit: "Not connected").
 fn devices_json(reply: &Value) -> Value {
     let clients = reply
         .get("clients")
@@ -143,7 +143,7 @@ fn devices_json(reply: &Value) -> Value {
         let at = groups.iter().position(|(n, _, _)| *n == unit);
         let at = at.unwrap_or_else(|| {
             let name = if unit.is_empty() {
-                "Unknown unit"
+                "Not connected"
             } else {
                 &unit
             };
@@ -160,7 +160,12 @@ fn devices_json(reply: &Value) -> Value {
             info
         })
         .collect();
-    json!({ "count": clients.len(), "units": tables })
+    // The real Deco also lists every remembered offline device, so count the online ones.
+    let online = clients
+        .iter()
+        .filter(|c| c.get("online").and_then(Value::as_bool).unwrap_or(true))
+        .count();
+    json!({ "count": online, "units": tables })
 }
 
 /// Everything the template needs. A pure function: the caller passes the states, the answer of

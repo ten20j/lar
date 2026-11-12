@@ -1,0 +1,66 @@
+{
+  "device_list": [
+    {
+      "mac": "02-00-00-00-01-01",
+      "device_ip": "192.0.2.248",
+      "role": "slave",
+      "nickname": "Unit",
+      "custom_nickname": "VW5pdCAx",
+      "device_model": "XE75",
+      "hardware_ver": "3.0",
+      "software_ver": "1.5.0 Build 20260603 Rel. 14401",
+      "inet_status": "online",
+      "group_status": "connected",
+      "connection_type": [
+        "band2_4",
+        "band5",
+        "band6",
+        "band5_1"
+      ]
+    },
+    {
+      "mac": "02-00-00-00-01-02",
+      "device_ip": "192.0.2.250",
+      "role": "slave",
+      "nickname": "unit_2",
+      "custom_nickname": "",
+      "device_model": "BE63",
+      "hardware_ver": "2.0",
+      "software_ver": "1.3.5 Build 26071712 Rel. 18941",
+      "inet_status": "online",
+      "group_status": "connected",
+      "connection_type": [
+        "wired"
+      ]
+    },
+    {
+      "mac": "02-00-00-00-01-03",
+      "device_ip": "192.0.2.1",
+      "role": "master",
+      "nickname": "unit_3",
+      "custom_nickname": "",
+      "device_model": "BE63",
+      "hardware_ver": "2.0",
+      "software_ver": "1.3.5 Build 26071712 Rel. 18941",
+      "inet_status": "online",
+      "group_status": "connected",
+      "connection_type": null
+    },
+    {
+      "mac": "02-00-00-00-01-04",
+      "device_ip": "192.0.2.249",
+      "role": "slave",
+      "nickname": "unit_4",
+      "custom_nickname": "",
+      "device_model": "X20-Outdoor",
+      "hardware_ver": "1.0",
+      "software_ver": "1.3.1 Build 20251030 Rel. 41614",
+      "inet_status": "online",
+      "group_status": "connected",
+      "connection_type": [
+        "band2_4",
+        "band5"
+      ]
+    }
+  ]
+}

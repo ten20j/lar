@@ -126,7 +126,10 @@ async fn units_and_clients_come_in_order_with_the_person_column() {
     people(&hub);
     hub.script_call("deco", "clients", Ok(clients_reply()));
     let (_, body) = get(hub, "/ui/presence").await;
-    assert!(body.contains("Devices on the network (3)"));
+    assert!(
+        body.contains("Devices on the network (2)"),
+        "only online devices are counted"
+    );
     let living = pos(&body, "Living room <span");
     let iphone = pos(&body, "Jim&#x27;s iPhone");
     let study = pos(&body, "Study <span");
