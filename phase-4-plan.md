@@ -56,7 +56,17 @@ From Claude's shell on the Mac (the default gateway is 192.168.68.1):
 - `POST …;stok=/login?form=auth` with `{"operation":"read"}` → `{"result":{"key":["E528…BA53","010001"],"seq":138227422},"error_code":0}`. A **512-bit** signing key (64 bytes, 53-byte chunks) and the sequence number.
 - HTTPS answers the same, but plain HTTP works with no redirect (D44).
 - The web UI's static files are dated 2026-07-17, so the firmware is recent.
-- Not known yet (L0): the Deco model and firmware version, and whether the owner password logs in.
+- **L0 (2026-11-11, from Jim's Deco app):** four units, a mixed mesh.
+
+  | Name | Role | Model | Firmware | Backhaul | IP |
+  |---|---|---|---|---|---|
+  | Hallway | main | BE63 | 1.3.5 Build 26071712 Rel. 18941 | n/a | 192.168.68.1 |
+  | Family Room | satellite | BE63 | 1.3.5 Build 26071712 Rel. 18941 | Ethernet to Hallway | 192.168.71.250 |
+  | Laundry | satellite | XE75 | 1.5.0 Build 20260603 Rel. 14401 | wireless to Hallway (2.4/6/5 GHz) | 192.168.71.248 |
+  | Back Yard | satellite | X20-Outdoor | 1.3.1 Build 20251030 Rel. 41614 | wireless to Hallway (2.4/5 GHz) | 192.168.71.249 |
+
+  Satellites sit on 192.168.71.x while the main unit is 192.168.68.1, so the LAN is wider than a /24; Lar only talks to the main unit. The app shows unit MACs with dashes in upper case (`60-83-E7-72-B4-08`). `deco_password` is in `secrets.yaml` (mode 0600), typed by Jim.
+- Not known yet (L1): whether the owner password logs in locally.
 
 ### 2.2 The protocol
 
