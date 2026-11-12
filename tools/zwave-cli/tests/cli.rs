@@ -195,7 +195,22 @@ async fn watch_prints_a_plain_battery_report_and_captures_it() {
     assert!(stdout.contains("node   9 plain battery 80%"), "{stdout}");
     let captured = std::fs::read_to_string(&capture).unwrap();
     assert!(
-        captured.contains("node   9 plain battery 80%"),
+        captured.contains(" event node   9 plain battery 80%"),
+        "{captured}"
+    );
+    let frame = captured
+        .lines()
+        .find(|l| l.contains(" frame node=9 "))
+        .unwrap_or_else(|| panic!("no frame line: {captured}"));
+    assert!(
+        frame.contains("cc=battery") && frame.ends_with("wire=800350"),
+        "{frame}"
+    );
+    assert!(!frame.contains("plain="), "{frame}");
+    // The time is RFC 3339 in UTC, and the home id is in the header.
+    assert!(frame.split(' ').next().unwrap().ends_with('Z'), "{frame}");
+    assert!(
+        captured.starts_with("# zwave-cli watch capture, home 0A1B2C3D"),
         "{captured}"
     );
     let mode = std::fs::metadata(&capture).unwrap().permissions().mode() & 0o777;
@@ -236,6 +251,67 @@ async fn watch_with_secrets_decrypts_a_door_event() {
         "{stdout}"
     );
     assert!(!stdout.contains(&key_hex) && !text(&out.stderr).contains(&key_hex));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn capture_records_s2_frames_with_the_decrypted_door_notification() {
+    let (stick, port) = MockStick::spawn_pty(config(vec![])).unwrap();
+    let dir = temp_dir("capture-s2");
+    let secrets = dir.join("secrets.yaml");
+    let capture = dir.join("capture.txt");
+    let key_hex = "5a".repeat(16);
+    std::fs::write(&secrets, format!("zwave_s2_authenticated: \"{key_hex}\"\n")).unwrap();
+    let keys = lar_zwave::security::Keys {
+        s2_authenticated: Some(NetworkKey::from_hex(&key_hex).unwrap()),
+        ..Default::default()
+    };
+    let node = SimNode::new(
+        9,
+        1,
+        HomeId(HOME),
+        &keys,
+        SecurityClass::S2Authenticated,
+        Arc::new(FixedRandom::new(0x40)),
+    );
+    stick.set_responder(9, node.responder());
+    let secrets_arg = secrets.display().to_string();
+    let capture_arg = capture.display().to_string();
+    let args = ["--secrets", &secrets_arg, "--capture", &capture_arg];
+    let out = watch(&stick, &port, &args, async || {
+        stick.inject(9, &node.secure(&SimNode::door_open())).await;
+    })
+    .await;
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let captured = std::fs::read_to_string(&capture).unwrap();
+    let door: String = SimNode::door_open()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let line = captured
+        .lines()
+        .find(|l| l.contains(" frame node=9 ") && l.contains(" plain="))
+        .unwrap_or_else(|| panic!("no decrypted frame line: {captured}"));
+    assert!(
+        line.contains("cc=notification key=s2_authenticated"),
+        "{line}"
+    );
+    assert!(line.ends_with(&format!(" plain={door}")), "{line}");
+    assert!(line.contains(" wire=9f03"), "{line}");
+    // The Nonce Get came first, and no key is anywhere in the file.
+    assert!(
+        captured.contains(" frame node=9 cc=security_2 wire=9f01"),
+        "{captured}"
+    );
+    assert!(!captured.contains(&key_hex));
+    // The parser reads the file back: the door notification comes out as plain bytes.
+    let parsed: Vec<_> = captured
+        .lines()
+        .filter_map(lar_zwave::testing::parse_capture_line)
+        .collect();
+    assert!(parsed.contains(&(9, SimNode::door_open())), "{parsed:?}");
+    let mode = std::fs::metadata(&capture).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

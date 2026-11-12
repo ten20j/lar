@@ -155,3 +155,69 @@ impl SimNode {
         vec![ids::BATTERY, 0x03, level]
     }
 }
+
+/// Reads one line of a `zwave-cli watch --capture` file. A `frame` line gives the node and the
+/// plain bytes, or the wire bytes if there is no `plain=`. Event lines, comments and damaged lines
+/// give `None`. The line is `TIME frame node=N [cc=..] [key=..] [rssi=..] wire=HEX [plain=HEX]`.
+#[doc(hidden)]
+pub fn parse_capture_line(line: &str) -> Option<(NodeId, Vec<u8>)> {
+    let mut words = line.split_whitespace();
+    let _time = words.next()?;
+    if words.next()? != "frame" {
+        return None;
+    }
+    let (mut node, mut wire, mut plain) = (None, None, None);
+    for word in words {
+        match word.split_once('=') {
+            Some(("node", v)) => node = v.parse::<NodeId>().ok(),
+            Some(("wire", v)) => wire = from_hex(v),
+            Some(("plain", v)) => plain = from_hex(v),
+            _ => {}
+        }
+    }
+    Some((node?, plain.or(wire)?))
+}
+
+/// Decodes lower- or upper-case hex; `None` for odd length or other characters.
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::parse_capture_line;
+
+    #[test]
+    fn plain_is_preferred_and_other_lines_are_skipped() {
+        let t = "2026-11-12T20:15:03Z";
+        assert_eq!(
+            parse_capture_line(&format!(
+                "{t} frame node=9 cc=notification wire=9f03aa plain=7105"
+            )),
+            Some((9, vec![0x71, 0x05]))
+        );
+        assert_eq!(
+            parse_capture_line(&format!("{t} frame node=3 wire=800350")),
+            Some((3, vec![0x80, 0x03, 0x50]))
+        );
+        assert_eq!(
+            parse_capture_line(&format!("{t} event node   3 plain battery 80%")),
+            None
+        );
+        assert_eq!(
+            parse_capture_line("# zwave-cli watch capture, home DEADBEEF"),
+            None
+        );
+        assert_eq!(
+            parse_capture_line(&format!("{t} frame node=3 wire=80035")),
+            None
+        );
+        assert_eq!(parse_capture_line(""), None);
+    }
+}

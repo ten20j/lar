@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use lar_zwave::api::ALLOWED;
 use lar_zwave::cc::{self, Report};
+use lar_zwave::security::s2::KeyRef;
 use lar_zwave::security::{FixedRandom, Keys, NetworkKey, SecurityClass};
 use lar_zwave::testing::SimNode;
 use lar_zwave::{Controller, ControllerConfig, Event, HomeId, Timings};
@@ -201,6 +202,56 @@ async fn supervised_door_open_after_a_restart() {
     // The class was learned: a plain report from the node is now dropped.
     rig.stick.inject(CONTACT, &SimNode::battery(90)).await;
     assert!(matches!(rig.next().await, Event::Heard { node: 9 }));
+}
+
+async fn next_raw(raw: &mut mpsc::Receiver<lar_zwave::RawFrame>) -> lar_zwave::RawFrame {
+    tokio::time::timeout(Duration::from_secs(2), raw.recv())
+        .await
+        .expect("a raw frame within 2 s")
+        .expect("the raw stream is open")
+}
+
+#[tokio::test]
+async fn raw_frames_show_the_wire_bytes_and_the_plain_ones_after_s2() {
+    let mut rig = rig(&[]).await;
+    let mut raw = rig.ctrl.subscribe_raw();
+    // A plain battery report: the wire bytes only.
+    rig.stick.inject(OTHER, &SimNode::battery(55)).await;
+    let frame = next_raw(&mut raw).await;
+    assert_eq!(frame.node, u16::from(OTHER));
+    assert_eq!(frame.wire, SimNode::battery(55));
+    assert_eq!((frame.plain, frame.key), (None, None));
+    let _ = rig.next().await;
+
+    // An S2 door-open after a restart: first the Nonce Get, then (after the resync) the frame.
+    let node = sensor(&keys(0x10), SecurityClass::S2Authenticated);
+    rig.stick.set_responder(CONTACT, node.responder());
+    let door = SimNode::door_open();
+    rig.stick.inject(CONTACT, &node.secure(&door)).await;
+    let nonce_get = next_raw(&mut raw).await;
+    assert_eq!(&nonce_get.wire[..2], &[0x9F, 0x01]);
+    assert_eq!(nonce_get.plain, None);
+    let secure = next_raw(&mut raw).await;
+    assert_eq!(&secure.wire[..2], &[0x9F, 0x03]);
+    assert_ne!(secure.wire, door, "the wire bytes are the ciphertext");
+    assert_eq!(secure.plain.as_deref(), Some(door.as_slice()));
+    assert_eq!(
+        secure.key,
+        Some(KeyRef::Class(SecurityClass::S2Authenticated))
+    );
+    // Debug shows lengths, never the decrypted bytes.
+    assert!(format!("{secure:?}").contains("plain_len"));
+    assert_eq!(rig.ctrl.raw_dropped(), 0);
+}
+
+#[tokio::test]
+async fn a_later_subscriber_replaces_the_earlier_one() {
+    let rig = rig(&[]).await;
+    let mut first = rig.ctrl.subscribe_raw();
+    let mut second = rig.ctrl.subscribe_raw();
+    rig.stick.inject(OTHER, &SimNode::battery(55)).await;
+    assert_eq!(next_raw(&mut second).await.wire, SimNode::battery(55));
+    assert!(first.recv().await.is_none(), "the first stream ends");
 }
 
 #[tokio::test]
