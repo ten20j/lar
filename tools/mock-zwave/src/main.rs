@@ -6,7 +6,7 @@
 //! The state file is JSON; only `nodes` is needed, the rest has defaults:
 //! `{"home_id": 3735928559, "own_node": 1, "library": "Z-Wave 7.21", "chip": [7, 0],
 //!   "nodes": [{"id", "listening", "generic", "specific", "nif": [..]}],
-//!   "nvm": [..bytes..], "supports_node_id_setup": true}`.
+//!   "nvm": [..bytes..], "supports_node_id_setup": true, "supports_nvm_ext": true}`.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -90,6 +90,10 @@ fn parse_config(v: &Value) -> anyhow::Result<MockConfig> {
         nvm: bytes(v, "nvm")?,
         supports_node_id_setup: v
             .get("supports_node_id_setup")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        supports_nvm_ext: v
+            .get("supports_nvm_ext")
             .and_then(Value::as_bool)
             .unwrap_or(true),
     })
