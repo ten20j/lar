@@ -346,7 +346,7 @@ lar/
 | storage | `rusqlite` (bundled, trimmed) | active. Phase 0 kept it over `redb` (X2). From Phase 3 it also holds history, with numeric readings packed into compressed hourly blocks instead of a separate time-series database (§4.3). |
 | config schemas | `schemars` | active |
 | embedded UI assets | `rust-embed` | active. Dropped for Phase 1 (D6): templates are compiled in with `include_str!`. |
-| service install | hand-written launchd and systemd files | Phase 1 (D9) dropped the `service-manager` crate. Windows waits for Phase 6. |
+| service install | hand-written launchd and systemd files | Phase 1 (D9) dropped the `service-manager` crate. On macOS, install also builds `~/Applications/Lar.app` so Local Network permission works (`docs/running-on-macos.md`). Windows waits for Phase 6. |
 | sun position | NOAA equations, written in the sun-trigger chunk | Phase 1 (D10) dropped the `sunrise` crate, which pulls in `chrono`. The chunk slipped to Phase 5. |
 | password hashing, HMAC | `ring` | direct dependency since Phase 1 (PBKDF2 for the UI login, D7) |
 | async stream helpers | `futures-util` | direct dependency since Phase 1 |
@@ -515,7 +515,7 @@ Both are built as **standalone crates with their own CLI**, usable without Lar. 
 - A Home Connect developer account and app (free), for the `home_connect` client ID and secret (Phase 1, done).
 - The ntfy iPhone app, subscribed to the random topic name kept in `secrets.yaml` (Phase 1).
 - Nothing new for Dyson (Phase 2): the local credentials come from HA's existing config. Jim's go-ahead to turn off HA's Wakeup automation (and Bedtime's heater steps) when Lar takes over.
-- Nothing for history (Phase 3). For the upgrade, Jim re-accepted the Xcode license and allowed the new `lar` binary under macOS Local Network privacy. Every binary upgrade can need that permission again. Still optional: a copy of HA's `home-assistant_v2.db` from the VM, to import HA's long-term statistics.
+- Nothing for history (Phase 3). For the upgrade, Jim re-accepted the Xcode license and allowed the new `lar` binary under macOS Local Network privacy. Since 2026-11-11 the service runs from `~/Applications/Lar.app`, so the permission survives upgrades (`docs/running-on-macos.md`). Still optional: a copy of HA's `home-assistant_v2.db` from the VM, to import HA's long-term statistics.
 - For Deco presence (Phase 4): the Deco model and firmware version, the owner password (typed into Lar's setup page, or imported if HA's Deco integration has it), each adult's phone picked from the client list, and those phones set to a fixed Private Wi-Fi Address.
 - An LG ThinQ personal access token (LG ThinQ Developer site) (now Phase 5).
 - A Pushover account and app token, with Critical Alerts turned on in the iOS app (now Phase 5).

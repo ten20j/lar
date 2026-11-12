@@ -118,7 +118,7 @@ Read from the community `tplink_deco` HA integration (`amosyuen/ha-tplink-deco`,
 - States restored from `lar.db` stay until the plugin publishes (D50).
 - `lar call` already prints an action's response (`?return_response`), so `deco.clients` works from the CLI before CL lands.
 - `lar states`' tests run the CLI against `lar_api::router` with `FakeHub` on a loopback port (`crates/lar/tests/states.rs`); CL copies that.
-- macOS Local Network privacy: every new `lar` binary loses the permission, and the service gets "No route to host" for LAN devices until Jim allows it again (Phase 3 wave 5). The Deco is a LAN device.
+- macOS Local Network privacy: without permission, the service gets "No route to host" for LAN devices (Phase 3 wave 5). The Deco is a LAN device. Since 2026-11-11 the service runs from `~/Applications/Lar.app`, and the permission survives upgrades; see `docs/running-on-macos.md`.
 - The HA VM is off, so the Mac has more free memory than in Phases 2 and 3.
 
 ---
@@ -808,8 +808,8 @@ Each brief is §4 + §5 + the card, and starts with `git merge --ff-only main` a
 
 Each step is small; stop and fix anything that surprises. Restart the service only between runs: not within 10 minutes of 00:00 (midnight tasks), 06:45 (Wakeup) or 19:30 (Bedtime).
 
-1. **Upgrade the service.** `lar check --config "~/Library/Application Support/Lar"`; build `--release`; **`rm` `~/.local/bin/lar`, then copy** the new binary (never `cp` over it); `lar service install --config "…/Lar"` (if it says "Bootstrap failed: 5", run `launchctl bootstrap gui/501 ~/Library/LaunchAgents/dev.lar.hub.plist`).
-2. **Local Network permission.** Jim re-allows `lar` under System Settings → Privacy & Security → Local Network, then `launchctl kickstart -k gui/501/dev.lar.hub`. Check that the Dysons reconnect too.
+1. **Upgrade the service.** `lar check --config "~/Library/Application Support/Lar"`; build `--release`; **`rm` `~/.local/bin/lar`, then copy** the new binary (never `cp` over it); `lar service install --config "…/Lar"`. Install builds `~/Applications/Lar.app` and retries "Bootstrap failed: 5" once; full steps in `docs/running-on-macos.md`.
+2. **Local Network permission.** Check that the Dysons and the Deco connect. If they get "No route to host", follow the permission steps in `docs/running-on-macos.md` (open `Lar.app` once and click Allow).
 3. **Pick the phones.** Copy `dev/live-config/plugins/deco.yaml` to the live config with no people. Restart. `lar presence --clients` lists the devices; Jim says which ones are his, Stacy's and Halmi's phones (and watches, if he wants them to count). Fill in `people:` (in the web UI's text editor for the Deco plugin, or the file), save, and the plugin restarts.
 4. **First look.** `lar presence` and `/ui/presence` show the right people home right now, and the Deco units by name. `lar status` shows `deco` ok. Ask Jim whether the Deco app still works normally.
 5. **Restart test.** Restart the service once: the trackers keep their states (no `unknown` row in `lar history device_tracker.jim`).
@@ -878,3 +878,5 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 **2026-11-11 evening (wave 4):** live. The service runs the Phase 4 binary (upgraded 17:04 PST; "Bootstrap failed: 5" again, fixed by the plain `launchctl bootstrap`). **The Local Network permission carried over this time**: the Dysons reconnected and the Deco answered with no change in System Settings. People (by phone; watches ignored for now, Jim's call): Jim `jimPhone`, Stacy `stacyPhone`, Halmi `iPhone`. All three `home` at the first poll; the restart test (17:08) left one `home` row each, no `unknown`. Footprint on the CI workload in `bench/BASELINE.md` (Phase 4 section); size and idle RSS baselines raised.
 - **Exit test, Jim (Wi-Fi off as a stand-in for leaving):** last seen 17:09:05; `not_home` at 17:19:22 (10 min 17 s: the grace period plus the next poll), `away_since` 17:09:05, `adult_home` stayed `on` (Stacy and Halmi home). Wi-Fi back about 17:29:55; `home` at 17:30:22, on Family room, 6 GHz.
 - Still to do: Stacy and Halmi each leave and return once (§11 step 6); the live idle run with the real Deco (step 7); main plan revision 10 (step 8); push.
+
+**2026-11-11 later evening:** at 17:35 the Dysons dropped with "No route to host", with the Local Network switch on. Turning it off and on and deleting it did not help, and macOS showed no prompt. A bare binary under launchd gets no prompt. Fix (commit 43eda93): the service now runs from `~/Applications/Lar.app` (bundle id `dev.lar.hub`). Opening the app once brought the prompt; after Allow, the service connected, and the grant survived a rebuild. See `docs/running-on-macos.md`.
