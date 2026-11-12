@@ -51,6 +51,8 @@ fn live_copy() -> tempfile::TempDir {
     copy_dir(&repo("dev/live-config"), dir.path());
     // The Deco plugin would try to log in to the real Deco (192.168.68.1); deco_e2e covers it.
     std::fs::remove_file(dir.path().join("plugins/deco.yaml")).unwrap();
+    // Nor may the Z-Wave plugin open the stick's real port (zwave_e2e covers it).
+    std::fs::remove_file(dir.path().join("plugins/zwave.yaml")).unwrap();
     dir
 }
 

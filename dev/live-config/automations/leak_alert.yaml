@@ -1,0 +1,23 @@
+id: leak_alert
+alias: Leak alert
+description: >-
+  Push an urgent ntfy message when a leak or freeze sensor trips (Phase 5, D73). The 15-minute
+  delay is the cooldown: with mode single, a sensor that trips again meanwhile sends nothing.
+  The entity list names the sensors in plugins/zwave.yaml: when you add or rename a leak
+  sensor there, change this list too.
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.kitchen_sink_leak
+      - binary_sensor.kitchen_sink_freeze
+    to: "on"
+actions:
+  - action: notify.ntfy
+    data:
+      title: "💧 Water or freeze alert"
+      message: >-
+        {{ trigger.entity_id }} turned on. Check it now.
+      priority: 5
+      tags: [rotating_light]
+  - delay: "00:15:00"
+mode: single

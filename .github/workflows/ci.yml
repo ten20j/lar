@@ -164,6 +164,23 @@ jobs:
           echo "mock-deco did not report LISTENING" >&2
           cat "$RUNNER_TEMP/mock-deco.log" >&2
           exit 1
+      # A fake Z-Wave stick on a pseudo-terminal, linked at the port in dev/ci-config/plugins/zwave.yaml.
+      # It sends a plain Battery Report from node 9 every 30 s, so the plugin has something to do.
+      - name: Start mock-zwave
+        run: |
+          cargo build --release -p mock-zwave
+          target/release/mock-zwave --state dev/ci-config/mock-zwave.json \
+            --link /tmp/lar-ci-zwave --chatter 30 \
+            > "$RUNNER_TEMP/mock-zwave.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if grep -q '^PTY ' "$RUNNER_TEMP/mock-zwave.log"; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "mock-zwave did not report PTY" >&2
+          cat "$RUNNER_TEMP/mock-zwave.log" >&2
+          exit 1
       - name: Size
         run: cargo xtask size | tee -a "$GITHUB_STEP_SUMMARY"
       # History is on by default, so these runs record into history.db. Each measurement gets a

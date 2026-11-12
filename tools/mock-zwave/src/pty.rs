@@ -30,6 +30,7 @@ pub(crate) struct PtyMaster {
 /// Must run inside a tokio runtime, because the master is registered with its reactor.
 pub(crate) fn open() -> anyhow::Result<(PtyMaster, PathBuf)> {
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).context("opening a pty")?;
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC).context("close-on-exec")?;
     grantpt(&master).context("grantpt")?;
     unlockpt(&master).context("unlockpt")?;
     let name = ptsname(&master, Vec::new()).context("ptsname")?;
@@ -40,8 +41,14 @@ pub(crate) fn open() -> anyhow::Result<(PtyMaster, PathBuf)> {
     );
     fcntl_setfl(&master, OFlags::NONBLOCK).context("making the pty non-blocking")?;
 
-    let follower = rustix::fs::open(&path, OFlags::RDWR | OFlags::NOCTTY, Mode::empty())
-        .with_context(|| format!("opening {}", path.display()))?;
+    let follower = rustix::fs::open(
+        &path,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .with_context(|| format!("opening {}", path.display()))?;
+    // Both descriptors are close-on-exec: a program the test starts (the real `lar`) must not
+    // inherit them, or the pty never sees a hang-up when the mock closes.
     // Raw from the start, so bytes written before the host sets its own modes are not cooked.
     let mut tio = tcgetattr(&follower).context("tcgetattr")?;
     tio.make_raw();

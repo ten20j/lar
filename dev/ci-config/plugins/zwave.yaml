@@ -1,0 +1,12 @@
+# Fake keys for CI, pointed at `mock-zwave` (started by the footprint job from
+# dev/ci-config/mock-zwave.json, with --link at the port below and --chatter 30).
+# The chatter is a plain Battery Report from node 9. The nodes have no `security:` line, so
+# Lar has not learned a class for them and accepts that plain report.
+port: /tmp/lar-ci-zwave
+keys:
+  s2_access_control: 000102030405060708090a0b0c0d0e0f
+  s2_authenticated: 101112131415161718191a1b1c1d1e1f
+  s2_unauthenticated: 202122232425262728292a2b2c2d2e2f
+nodes:
+  - {id: 9, name: Front door, kind: contact}
+  - {id: 14, name: Kitchen sink, kind: leak}

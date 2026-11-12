@@ -341,7 +341,7 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
             json!({
                 "id": s.entity_id.as_str(),
                 "state": s.state,
-                "label": state_label(&s),
+                "label": state_label(s),
                 "changed": local(s.last_changed),
                 "changed_utc": utc(s.last_changed),
             })
