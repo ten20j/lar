@@ -1,0 +1,43 @@
+{
+  "client_list": [
+    {
+      "mac": "AA-BB-CC-00-00-06",
+      "name": "UGl4ZWwgOQ==",
+      "ip": "UNKNOWN",
+      "online": true,
+      "connection_type": "band6",
+      "interface": "main",
+      "up_speed": 50,
+      "down_speed": 80
+    },
+    {
+      "mac": "AA-BB-CC-00-00-07",
+      "name": "Plain Name!",
+      "ip": "192.168.71.30",
+      "online": true,
+      "connection_type": "band2_4",
+      "interface": "main"
+    },
+    {
+      "mac": "AA-BB-CC-00-00-08",
+      "name": "PEVycm9yIERlY29kaW5nIE9sZCBQaG9uZT4=",
+      "ip": "192.168.71.31",
+      "connection_type": "band5",
+      "interface": "main"
+    },
+    {
+      "mac": "AA-BB-CC-00-00-09",
+      "name": "Um9rdSBVbHRyYQ==",
+      "ip": "fe80::1",
+      "online": true,
+      "interface": "main"
+    },
+    {
+      "mac": "AA-BB-CC-00-00-0A",
+      "name": "R2FyYWdlIFRW",
+      "online": true,
+      "connection_type": "wired",
+      "interface": "main"
+    }
+  ]
+}
