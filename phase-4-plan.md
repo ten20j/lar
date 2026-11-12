@@ -66,7 +66,8 @@ From Claude's shell on the Mac (the default gateway is 192.168.68.1):
   | Back Yard | satellite | X20-Outdoor | 1.3.1 Build 20251030 Rel. 41614 | wireless to Hallway (2.4/5 GHz) | 192.168.71.249 |
 
   Satellites sit on 192.168.71.x while the main unit is 192.168.68.1, so the LAN is wider than a /24; Lar only talks to the main unit. The app shows unit MACs with dashes in upper case (`60-83-E7-72-B4-08`). `deco_password` is in `secrets.yaml` (mode 0600), typed by Jim.
-- Not known yet (L1): whether the owner password logs in locally.
+- Nothing else logs in to the Deco locally (L0 step 4). Jim uses the Deco app on his phone, signed in as the owner.
+- Not known yet (L1): whether the owner password logs in locally, and whether Lar's session and the app's sign each other out.
 
 ### 2.2 The protocol
 
