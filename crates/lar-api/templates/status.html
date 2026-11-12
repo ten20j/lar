@@ -30,6 +30,9 @@
 <tr><td colspan="3" class="muted">No plugins.</td></tr>
 {% endfor %}
 </table>
+{% if home %}
+<p><a href="/ui/presence">Who's home</a>: {{ home }}</p>
+{% endif %}
 <h2>Automations</h2>
 <table>
 <tr><th>Automation</th><th>Next fire</th><th>Last run</th><th></th></tr>

@@ -326,6 +326,7 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
         Some(h) => Some(history::status_json(h.as_ref(), &jiff::tz::TimeZone::system()).await),
         None => None,
     };
+    let home = presence::home_line(&state.hub.states().all());
     page(
         "status.html",
         StatusCode::OK,
@@ -335,6 +336,7 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
             "automations": automations,
             "entities": entities,
             "history": history,
+            "home": home,
         }),
     )
 }
