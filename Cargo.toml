@@ -86,7 +86,7 @@ md-5 = "0.11"
 rand_core = "0.10"
 ccm = "0.6"
 cmac = "0.8"
-rustix = { version = "1", default-features = false, features = ["std", "termios", "fs", "pty"] }
+rustix = { version = "1", default-features = false, features = ["std", "termios", "fs", "pty", "event"] }
 # dev-only
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tempfile = "3"

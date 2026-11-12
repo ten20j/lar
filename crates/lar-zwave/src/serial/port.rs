@@ -100,6 +100,19 @@ impl AsyncRead for SerialPort {
                     .map_err(io::Error::from)
             });
             match res {
+                // With VMIN 0 and VTIME 0, a tty read with no data waiting returns 0 bytes instead
+                // of EAGAIN (macOS does this after the first read; POSIX allows both). So 0 bytes
+                // means "nothing yet" unless the device hung up (unplugged stick, closed pty), which
+                // a zero-timeout poll reports as HUP, ERR or NVAL. Without this check the link would
+                // see every quiet moment as the end of the stream.
+                Ok(Ok(0)) if buf.remaining() > 0 => {
+                    if hung_up(self.fd.get_ref()) {
+                        return Poll::Ready(Ok(()));
+                    }
+                    // Edge-triggered readiness: after clearing, the next poll waits for new data.
+                    guard.clear_ready();
+                    continue;
+                }
                 Ok(Ok(n)) => {
                     buf.advance(n);
                     return Poll::Ready(Ok(()));
@@ -136,5 +149,22 @@ impl AsyncWrite for SerialPort {
     fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         // Closing happens on drop, which also releases the flock and the exclusive flag.
         Poll::Ready(Ok(()))
+    }
+}
+
+/// True if the device behind `fd` hung up or is gone. A poll with a zero timeout never blocks.
+fn hung_up(fd: &OwnedFd) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(fd, PollFlags::IN)];
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    match poll(&mut fds, Some(&zero)) {
+        Ok(_) => fds[0]
+            .revents()
+            .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL),
+        // A poll that fails on this descriptor means it can't be used any more.
+        Err(_) => true,
     }
 }
