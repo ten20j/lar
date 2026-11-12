@@ -189,8 +189,8 @@ fn send_data_with_callback_seven() {
 
 #[test]
 fn nvm_builders_and_replies() {
-    assert_eq!(nvm(NvmOp::Open), req(0x2E, &[0, 0, 0, 0]));
-    assert_eq!(nvm(NvmOp::Close), req(0x2E, &[3, 0, 0, 0]));
+    assert_eq!(nvm(NvmOp::Open), req(0x2E, &[0]));
+    assert_eq!(nvm(NvmOp::Close), req(0x2E, &[3]));
     assert_eq!(
         nvm(NvmOp::Read {
             offset: 0x1234,
@@ -210,6 +210,38 @@ fn nvm_builders_and_replies() {
     // Announces 3 bytes, holds 1.
     assert!(parse_nvm(&resp(0x2E, &[0, 3, 0, 0, 9])).is_err());
     assert!(parse_nvm(&resp(0x2E, &[0])).is_err());
+}
+
+#[test]
+fn extended_nvm_builders_and_replies() {
+    assert_eq!(nvm_ext(NvmOp::Open), req(0x3D, &[0]));
+    assert_eq!(nvm_ext(NvmOp::Close), req(0x3D, &[3]));
+    assert_eq!(
+        nvm_ext(NvmOp::Read {
+            offset: 0x0001_2345,
+            len: 48
+        }),
+        req(0x3D, &[1, 48, 0x00, 0x01, 0x23, 0x45])
+    );
+    // Open: status OK, 1 data byte (the sub-command bitmask), size 0x00020000.
+    let r = parse_nvm_ext(&resp(0x3D, &[0, 1, 0x00, 0x02, 0x00, 0x00, 0x0B])).unwrap();
+    assert_eq!((r.status, r.size, r.data), (0, 0x2_0000, vec![0x0B]));
+    // Read: 3 bytes at offset 0x00010000.
+    let r = parse_nvm_ext(&resp(0x3D, &[0, 3, 0, 1, 0, 0, 9, 8, 7])).unwrap();
+    assert_eq!(r.data, vec![9, 8, 7]);
+    assert_eq!(r.size, 0x1_0000);
+    // End of file, and "sub-command not supported".
+    assert_eq!(
+        parse_nvm_ext(&resp(0x3D, &[0xFF, 0, 0, 0, 0, 0]))
+            .unwrap()
+            .status,
+        0xFF
+    );
+    assert_eq!(parse_nvm_ext(&resp(0x3D, &[4, 0])).unwrap().status, 4);
+    // Announces 3 bytes, holds 1; too short; wrong function.
+    assert!(parse_nvm_ext(&resp(0x3D, &[0, 3, 0, 0, 0, 0, 9])).is_err());
+    assert!(parse_nvm_ext(&resp(0x3D, &[0])).is_err());
+    assert!(parse_nvm_ext(&resp(0x2E, &[0, 0, 0, 0, 0, 0])).is_err());
 }
 
 #[test]
@@ -369,6 +401,9 @@ fn every_builder_stays_inside_allowed() {
         nvm(NvmOp::Open),
         nvm(NvmOp::Read { offset: 0, len: 1 }),
         nvm(NvmOp::Close),
+        nvm_ext(NvmOp::Open),
+        nvm_ext(NvmOp::Read { offset: 0, len: 1 }),
+        nvm_ext(NvmOp::Close),
         add_node(AddMode::Any),
         add_node(AddMode::Stop),
         remove_node(RemoveMode::Any),
@@ -398,6 +433,7 @@ fn dangerous_functions_are_not_allowed_and_have_no_name() {
         func::GET_VERSION,
         func::MEMORY_GET_ID,
         func::NVM_BACKUP_RESTORE,
+        func::NVM_EXT_BACKUP_RESTORE,
         func::GET_NODE_PROTOCOL_INFO,
         func::APPLICATION_UPDATE,
         func::ADD_NODE_TO_NETWORK,
@@ -410,5 +446,6 @@ fn dangerous_functions_are_not_allowed_and_have_no_name() {
     // And the NVM builder never writes: no sub-command 2 comes out of it.
     for op in [NvmOp::Open, NvmOp::Close, NvmOp::Read { offset: 9, len: 9 }] {
         assert_ne!(nvm(op).payload[0], 0x02);
+        assert_ne!(nvm_ext(op).payload[0], 0x02);
     }
 }

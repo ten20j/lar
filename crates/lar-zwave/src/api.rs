@@ -26,6 +26,8 @@ pub mod func {
     pub const MEMORY_GET_ID: u8 = 0x20;
     /// NVM Backup/Restore.
     pub const NVM_BACKUP_RESTORE: u8 = 0x2E;
+    /// Extended NVM Backup/Restore, with 32-bit offsets (read-only here, D62).
+    pub const NVM_EXT_BACKUP_RESTORE: u8 = 0x3D;
     /// Get Node Protocol Info.
     pub const GET_NODE_PROTOCOL_INFO: u8 = 0x41;
     /// Application Update (node information frames and similar).
@@ -38,9 +40,11 @@ pub mod func {
     pub const BRIDGE_APPLICATION_COMMAND_HANDLER: u8 = 0xA8;
 }
 
-/// D62: the only functions the host ever sends.
+/// D62: the only functions the host ever sends. The two NVM functions (0x2E, 0x3D) are allowed
+/// only because their builders have no write form; there is still no encoder for SetDefault,
+/// failed-node handling, learn mode, NVM write or firmware update.
 pub const ALLOWED: &[u8] = &[
-    0x02, 0x05, 0x07, 0x0B, 0x10, 0x13, 0x15, 0x20, 0x2E, 0x41, 0x4A, 0x4B,
+    0x02, 0x05, 0x07, 0x0B, 0x10, 0x13, 0x15, 0x20, 0x2E, 0x3D, 0x41, 0x4A, 0x4B,
 ];
 
 /// What Serial API Get Capabilities returned.
@@ -548,17 +552,17 @@ const NVM_READ: u8 = 0x01;
 /// NVM Backup/Restore sub-command: close.
 const NVM_CLOSE: u8 = 0x03;
 
-/// NVM Backup/Restore.
+/// NVM Backup/Restore (function 0x2E, 16-bit offsets).
 ///
-/// Layout (Z-Wave JS `nvm/NVMOperationsMessages.ts`): sub-command (0 open, 1 read, 3 close), then
-/// for a read the length byte and a **16-bit** big-endian offset. That reaches 64 KiB, which is
-/// all this function id (0x2E) addresses; the 32-bit form is a different function (0x3D) that is
-/// not in [`ALLOWED`]. An offset above 0xFFFF is cut to 16 bits, so a caller must stay below it.
-/// There is no write (D62).
+/// Layout (Z-Wave JS `nvm/NVMOperationsMessages.ts`): sub-command (0 open, 1 read, 3 close). Open
+/// and Close carry nothing more. A read adds the length byte and a **16-bit** big-endian offset.
+/// That reaches 64 KiB only; an offset above 0xFFFF is cut to 16 bits. The backup code (card BK)
+/// uses [`nvm_ext`] (0x3D) instead when the stick's capabilities list that function. There is no
+/// write (D62).
 pub fn nvm(op: NvmOp) -> Frame {
     let payload = match op {
-        NvmOp::Open => vec![NVM_OPEN, 0, 0, 0],
-        NvmOp::Close => vec![NVM_CLOSE, 0, 0, 0],
+        NvmOp::Open => vec![NVM_OPEN],
+        NvmOp::Close => vec![NVM_CLOSE],
         NvmOp::Read { offset, len } => {
             let o = (offset as u16).to_be_bytes();
             vec![NVM_READ, len, o[0], o[1]]
@@ -572,18 +576,25 @@ pub fn nvm(op: NvmOp) -> Frame {
 /// Status 0 is OK, 0xFF is the end of the NVM, others are errors.
 pub fn parse_nvm(frame: &Frame) -> Result<NvmReply, Error> {
     let p = need(frame, &[func::NVM_BACKUP_RESTORE], 2, "nvm reply")?;
-    let len = usize::from(p[1]);
     let size = match p.get(2..4) {
         Some(b) => u32::from(u16::from_be_bytes([b[0], b[1]])),
         None => 0,
     };
+    nvm_reply(p, 4, size)
+}
+
+/// Shared tail of both NVM replies: the data starts at `data_at` and is `p[1]` bytes long.
+fn nvm_reply(p: &[u8], data_at: usize, size: u32) -> Result<NvmReply, Error> {
+    let len = usize::from(p[1]);
     let data = if len > 0 {
-        p.get(4..4 + len).map(<[u8]>::to_vec).ok_or_else(|| {
-            Error::Protocol(format!(
-                "nvm reply: {} data bytes where {len} are announced",
-                p.len().saturating_sub(4)
-            ))
-        })?
+        p.get(data_at..data_at + len)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| {
+                Error::Protocol(format!(
+                    "nvm reply: {} data bytes where {len} are announced",
+                    p.len().saturating_sub(data_at)
+                ))
+            })?
     } else {
         Vec::new()
     };
@@ -592,6 +603,41 @@ pub fn parse_nvm(frame: &Frame) -> Result<NvmReply, Error> {
         size,
         data,
     })
+}
+
+/// Extended NVM Backup/Restore (function 0x3D, 32-bit offsets), read-only.
+///
+/// Layout (Z-Wave JS `nvm/ExtendedNVMOperationsMessages.ts`): sub-command (0 open, 1 read,
+/// 3 close). Open and Close carry nothing more. A read adds the length byte and a 32-bit
+/// big-endian offset. There is no write (D62).
+pub fn nvm_ext(op: NvmOp) -> Frame {
+    let payload = match op {
+        NvmOp::Open => vec![NVM_OPEN],
+        NvmOp::Close => vec![NVM_CLOSE],
+        NvmOp::Read { offset, len } => {
+            let o = offset.to_be_bytes();
+            vec![NVM_READ, len, o[0], o[1], o[2], o[3]]
+        }
+    };
+    Frame::request(func::NVM_EXT_BACKUP_RESTORE, payload)
+}
+/// Parses the reply to [`nvm_ext`].
+///
+/// Layout (same file): status, data length, 32-bit offset (or the size, in the reply to Open),
+/// then the data. In the reply to Open the data is a bitmask of supported sub-commands. Status 0
+/// is OK, 0xFF is the end of the NVM, 4 means the sub-command is not supported.
+pub fn parse_nvm_ext(frame: &Frame) -> Result<NvmReply, Error> {
+    let p = need(
+        frame,
+        &[func::NVM_EXT_BACKUP_RESTORE],
+        2,
+        "extended nvm reply",
+    )?;
+    let size = match p.get(2..6) {
+        Some(b) => u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
+        None => 0,
+    };
+    nvm_reply(p, 6, size)
 }
 
 /// Add/Remove Node mode value: any device.
