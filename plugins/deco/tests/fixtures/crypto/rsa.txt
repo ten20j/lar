@@ -1,0 +1,12 @@
+# RSA vector for RsaKey::encrypt_hex: the 1024-bit mock key (n and e as in the mock; private key in key1024.pem).
+# plaintext: the ten ASCII digits "0123456789" repeated 13 times (130 bytes: chunks of 117 and 13)
+# random stream: FixedRandom over the bytes 1, 2, ..., 250 (repeating); it has no zero bytes
+# The last line is both ciphertext chunks joined (2 * 128 hex digits each). Checked once with:
+#   tail -1 rsa.txt | cut -c1-256   | xxd -r -p > c0.bin
+#   tail -1 rsa.txt | cut -c257-512 | xxd -r -p > c1.bin
+#   /usr/bin/openssl pkeyutl -decrypt -inkey key1024.pem -pkeyopt rsa_padding_mode:pkcs1 -in c0.bin
+#   /usr/bin/openssl pkeyutl -decrypt -inkey key1024.pem -pkeyopt rsa_padding_mode:pkcs1 -in c1.bin
+# which printed the first 117 bytes, then the last 13 bytes, of the plaintext.
+# The PEM files were built from the mock's n, e, d, p, q (plus dp, dq, qinv) with `openssl asn1parse -genconf`
+# and checked with `openssl rsa -check`. key512.pem is the 512-bit signing key made the same way.
+af3ff0d750930183bc669eeb0ae7287a868e9e8c14f25ca4b080d2b8814c45f715134f1450db22850c1f76e9baa1d8ae9b1eb9222ad5f630b5c938388177b7451df114f548ab4ef68f61bc860bbe873b907ef0085c55f051a72f68b72c4426e06eb19209fe580d63e39fa7f6357f743e36479377e0ab834d285463ee49d41954060744c25aa379f15d5796bdadb1b1de1fd2f349bf999bebda7a3ac522b8e7c464cd13b5a756facf60ce7b3bcb1dffef8ca4b28f23acd35da74302b1fb276ef03b2914e9c57929b4426a4a2b3ef8a9a33a15495985a184cee58994b3a4b55abbb9f0d3b0084e5e33f7006862b7cc44fb353bb47f25707f72db3de632f016f2b5
