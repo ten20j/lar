@@ -2,11 +2,32 @@ id: bedtime_heaters
 alias: Bedtime heaters
 description: >-
   Turn Evelyn's Dyson on with night mode at bedtime. Ported from the heater steps of HA's
-  "Bedtime" (phase-2-plan.md section 2.1); HA keeps its light steps.
+  "Bedtime" (phase-2-plan.md section 2.1); HA keeps its light steps. Since 2026-11-11 it runs
+  only when an adult is home.
 triggers:
   - trigger: time
     at: "19:30:00"
 actions:
+  # Only heat when an adult is home (binary_sensor.adult_home from the Deco, Phase 4). Away:
+  # skip quietly. Unknown or unavailable (the Deco not answering): skip, and say so.
+  - if:
+      - condition: template
+        value_template: "{{ not is_state('binary_sensor.adult_home', 'on') }}"
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ not is_state('binary_sensor.adult_home', 'off') }}"
+        then:
+          - action: notify.ntfy
+            continue_on_error: true
+            data:
+              title: "Bedtime heater skipped"
+              message: >-
+                Lar can't tell whether anyone is home (adult home: {{ states('binary_sensor.adult_home') }}),
+                so it left Evelyn's Dyson off.
+              priority: 4
+              tags: [warning]
+      - stop: "No adult is home"
   # Fresh state first. A failure only leaves the confirm step below less to go on.
   - action: dyson.refresh
     continue_on_error: true
