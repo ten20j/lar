@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use md5::{Digest, Md5};
-use mock_deco::server::rawrsa::{Rsa, to_hex};
-use mock_deco::server::{Random, b64_decode, b64_encode, quote_plus};
+use mock_deco::server::{Random, b64_decode, b64_encode, from_hex, quote_plus, to_hex};
 use mock_deco::{Fault, MockClient, MockDeco, MockUnit};
+use rsa::{BoxedUint, Pkcs1v15Encrypt, PublicKey};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -74,11 +74,26 @@ impl Reply {
 struct Client {
     base: String,
     rng: Random,
-    password_key: Rsa,
-    signing_key: Rsa,
+    password_key: PublicKey,
+    signing_key: PublicKey,
     seq: u64,
     stok: String,
     cookie: String,
+}
+
+/// Builds a public key from `[n_hex, e_hex]`; the size range admits the 512-bit signing key.
+fn public_key(v: &Value) -> PublicKey {
+    let (n, e) = hex_pair(v);
+    let big = |s: &str| BoxedUint::from_be_slice_vartime(&from_hex(s).expect("hex"));
+    PublicKey::new_with_size_limits(big(&n), big(&e), 512..=8192).expect("public key")
+}
+
+/// Encrypts in chunks of `key bytes - 11`, each as hex, joined (§2.2).
+fn encrypt_chunked(key: &PublicKey, msg: &[u8], rng: &mut Random) -> String {
+    let step = rsa::traits::PublicKeyParts::size(key) - 11;
+    msg.chunks(step)
+        .map(|c| to_hex(&key.encrypt(rng, Pkcs1v15Encrypt, c).expect("encrypt")))
+        .collect()
 }
 
 fn hex_pair(v: &Value) -> (String, String) {
@@ -94,16 +109,14 @@ impl Client {
         let read = r#"{"operation":"read"}"#;
         let keys = post(base, "/cgi-bin/luci/;stok=/login?form=keys", None, read).await;
         let keys: Value = serde_json::from_str(&keys.body).expect("keys JSON");
-        let (n, e) = hex_pair(&keys["result"]["password"]);
-        let password_key = Rsa::from_hex(&n, &e, None).expect("password key");
+        let password_key = public_key(&keys["result"]["password"]);
         let auth = post(base, "/cgi-bin/luci/;stok=/login?form=auth", None, read).await;
         let auth: Value = serde_json::from_str(&auth.body).expect("auth JSON");
-        let (n, e) = hex_pair(&auth["result"]["key"]);
         Client {
             base: base.to_string(),
             rng: Random::new(),
             password_key,
-            signing_key: Rsa::from_hex(&n, &e, None).expect("signing key"),
+            signing_key: public_key(&auth["result"]["key"]),
             seq: auth["result"]["seq"].as_u64().expect("seq"),
             stok: String::new(),
             cookie: String::new(),
@@ -126,20 +139,14 @@ impl Client {
         let h = to_hex(&Md5::digest(format!("admin{PASSWORD}").as_bytes()));
         let s = (self.seq + data.len() as u64).wrapping_add_signed(seq_off);
         let plain = format!("k={key}&i={iv}&h={h}&s={s}");
-        let sign = self
-            .signing_key
-            .encrypt_chunked_hex(plain.as_bytes(), &mut self.rng)
-            .expect("sign");
+        let sign = encrypt_chunked(&self.signing_key, plain.as_bytes(), &mut self.rng);
         let body = format!("sign={sign}&data={}", quote_plus(&data));
         let raw = post(&self.base, path, cookie, &body).await;
         Reply { raw, key, iv }
     }
 
     async fn login_with(&mut self, password: &str, seq_off: i64) -> Reply {
-        let pw = self
-            .password_key
-            .encrypt_chunked_hex(password.as_bytes(), &mut self.rng)
-            .expect("password");
+        let pw = encrypt_chunked(&self.password_key, password.as_bytes(), &mut self.rng);
         let payload = json!({"params": {"password": pw}, "operation": "login"});
         let reply = self.send(LOGIN, None, &payload, seq_off).await;
         if reply.raw.status == 200 {

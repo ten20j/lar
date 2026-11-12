@@ -12,6 +12,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use md5::{Digest, Md5};
+use rsa::traits::PublicKeyParts;
+use rsa::{BoxedUint, Pkcs1v15Encrypt, PrivateKey};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -20,138 +22,47 @@ use crate::{Fault, MockClient, MockUnit, keys};
 /// The first `seq` the mock hands out; each `auth` request moves it on by 1000.
 const FIRST_SEQ: u64 = 138_227_422;
 
-/// Raw RSA with PKCS#1 v1.5 padding, built on `BoxedUint` because the `rsa` crate's padding
-/// schemes are behind a feature this crate does not enable. Hidden: for the mock and its tests.
-pub mod rawrsa {
-    use rsa::BoxedUint;
-
-    use super::Random;
-
-    /// One RSA key: the modulus, the public exponent and, for private keys, the private one.
-    #[derive(Clone)]
-    pub struct Rsa {
-        n: BoxedUint,
-        e: BoxedUint,
-        d: Option<BoxedUint>,
-        size: usize,
+/// Decodes a hex string (either case). `None` when it is not hex.
+pub fn from_hex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
+        return None;
     }
-
-    /// Decodes a hex string (either case). `None` when it is not hex.
-    pub fn from_hex(s: &str) -> Option<Vec<u8>> {
-        if !s.len().is_multiple_of(2) || !s.is_ascii() {
-            return None;
-        }
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
-            .collect()
-    }
-
-    /// Encodes bytes as lowercase hex.
-    pub fn to_hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    impl Rsa {
-        /// Builds a key from hex components. `d` is `None` for a public key.
-        pub fn from_hex(n: &str, e: &str, d: Option<&str>) -> Option<Rsa> {
-            let nb = from_hex(n)?;
-            let big = |s: &str| from_hex(s).map(|b| BoxedUint::from_be_slice_vartime(&b));
-            let n_int = BoxedUint::from_be_slice_vartime(&nb);
-            Some(Rsa {
-                size: nb.len(),
-                e: big(e)?,
-                d: match d {
-                    Some(d) => Some(big(d)?),
-                    None => None,
-                },
-                n: n_int,
-            })
-        }
-
-        /// The modulus length in bytes.
-        pub fn size(&self) -> usize {
-            self.size
-        }
-
-        /// `input ^ exp mod n`, written big-endian and zero-padded to the key length.
-        fn pow(&self, input: &[u8], exp: &BoxedUint) -> Option<Vec<u8>> {
-            if input.len() != self.size {
-                return None;
-            }
-            let modulus = self.n.to_odd().into_option()?;
-            let base = BoxedUint::from_be_slice(input, self.n.bits_precision()).ok()?;
-            if base >= self.n {
-                return None;
-            }
-            let out = base.pow_mod(exp, &modulus).to_be_bytes();
-            let mut v = vec![0u8; self.size.saturating_sub(out.len())];
-            v.extend_from_slice(&out[out.len().saturating_sub(self.size)..]);
-            Some(v)
-        }
-
-        /// PKCS#1 v1.5 encryption of one chunk of at most `size - 11` bytes.
-        pub fn encrypt(&self, msg: &[u8], rng: &mut Random) -> Option<Vec<u8>> {
-            if msg.len() + 11 > self.size {
-                return None;
-            }
-            let mut em = vec![0u8; self.size];
-            em[1] = 2;
-            let pad_end = self.size - msg.len() - 1;
-            for b in &mut em[2..pad_end] {
-                // Padding bytes must not be zero.
-                *b = loop {
-                    let mut one = [0u8; 1];
-                    rng.fill(&mut one);
-                    if one[0] != 0 {
-                        break one[0];
-                    }
-                };
-            }
-            em[pad_end + 1..].copy_from_slice(msg);
-            self.pow(&em, &self.e)
-        }
-
-        /// PKCS#1 v1.5 decryption of one block. `None` when the padding is wrong.
-        pub fn decrypt(&self, ct: &[u8]) -> Option<Vec<u8>> {
-            let em = self.pow(ct, self.d.as_ref()?)?;
-            if em.first() != Some(&0) || em.get(1) != Some(&2) {
-                return None;
-            }
-            let sep = em.iter().skip(2).position(|b| *b == 0)? + 2;
-            if sep < 10 {
-                return None;
-            }
-            Some(em[sep + 1..].to_vec())
-        }
-
-        /// Encrypts a long message in chunks of `size - 11` bytes, each chunk's ciphertext as
-        /// lowercase hex, joined.
-        pub fn encrypt_chunked_hex(&self, msg: &[u8], rng: &mut Random) -> Option<String> {
-            let step = self.size.checked_sub(11)?;
-            let mut out = String::new();
-            for chunk in msg.chunks(step.max(1)) {
-                out.push_str(&to_hex(&self.encrypt(chunk, rng)?));
-            }
-            Some(out)
-        }
-
-        /// Reverses [`Rsa::encrypt_chunked_hex`].
-        pub fn decrypt_chunked_hex(&self, hex: &str) -> Option<Vec<u8>> {
-            let step = self.size * 2;
-            if hex.is_empty() || !hex.is_ascii() || !hex.len().is_multiple_of(step) {
-                return None;
-            }
-            let mut out = Vec::new();
-            for i in (0..hex.len()).step_by(step) {
-                out.extend(self.decrypt(&from_hex(&hex[i..i + step])?)?);
-            }
-            Some(out)
-        }
-    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
-use rawrsa::Rsa;
+/// Encodes bytes as lowercase hex.
+pub fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn uint(hex: &str) -> Option<BoxedUint> {
+    from_hex(hex).map(|b| BoxedUint::from_be_slice_vartime(&b))
+}
+
+/// Builds a private key from the hex constants in `keys`.
+fn private_key(n: &str, e: &str, d: &str, p: &str, q: &str) -> Option<PrivateKey> {
+    PrivateKey::from_components(uint(n)?, uint(e)?, uint(d)?, vec![uint(p)?, uint(q)?]).ok()
+}
+
+/// Decrypts a message that a client cut into chunks of `key bytes - 11`, each encrypted and
+/// written as hex of the key length, joined.
+fn decrypt_chunked_hex(key: &PrivateKey, hex: &str) -> Option<Vec<u8>> {
+    let step = key.size() * 2;
+    if hex.is_empty() || !hex.is_ascii() || !hex.len().is_multiple_of(step) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for i in (0..hex.len()).step_by(step) {
+        out.extend(
+            key.decrypt(Pkcs1v15Encrypt, &from_hex(&hex[i..i + step])?)
+                .ok()?,
+        );
+    }
+    Some(out)
+}
 
 /// A small non-cryptographic random generator. The mock's tokens need to be unpredictable
 /// between runs, not secret, and this crate has no random-number dependency.
@@ -189,7 +100,7 @@ impl Random {
     pub fn hex(&mut self, n: usize) -> String {
         let mut b = vec![0u8; n];
         self.fill(&mut b);
-        rawrsa::to_hex(&b)
+        to_hex(&b)
     }
 
     /// A random 16-digit decimal number with no leading zero.
@@ -197,6 +108,26 @@ impl Random {
         (1_000_000_000_000_000 + self.next_u64() % 9_000_000_000_000_000).to_string()
     }
 }
+
+impl rsa::rand_core::TryRng for Random {
+    type Error = std::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok(self.next_u64() as u32)
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        Ok(self.next_u64())
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        self.fill(dst);
+        Ok(())
+    }
+}
+
+// Test padding and tokens only; nothing here is secret (the keys are public test keys).
+impl rsa::rand_core::TryCryptoRng for Random {}
 
 impl Default for Random {
     fn default() -> Self {
@@ -313,8 +244,8 @@ pub(crate) struct Inner {
     next_seq: u64,
     last_seq: u64,
     rng: Random,
-    password_key: Rsa,
-    signing_key: Rsa,
+    password_key: PrivateKey,
+    signing_key: PrivateKey,
 }
 
 /// The shared state of one running mock.
@@ -330,14 +261,11 @@ impl Shared {
         attempts: u32,
         shutdown: watch::Receiver<bool>,
     ) -> anyhow::Result<Shared> {
-        let password_key = Rsa::from_hex(
-            keys::password::N,
-            keys::password::E,
-            Some(keys::password::D),
-        );
-        let signing_key = Rsa::from_hex(keys::signing::N, keys::signing::E, Some(keys::signing::D));
+        use keys::{password as pw, signing as sg};
+        let password_key = private_key(pw::N, pw::E, pw::D, pw::P, pw::Q);
+        let signing_key = private_key(sg::N, sg::E, sg::D, sg::P, sg::Q);
         let (Some(password_key), Some(signing_key)) = (password_key, signing_key) else {
-            anyhow::bail!("the fixed test keys are not valid hex");
+            anyhow::bail!("the fixed test keys are not valid");
         };
         Ok(Shared {
             inner: Mutex::new(Inner {
@@ -433,7 +361,7 @@ fn decode_request(g: &mut Inner, body: &[u8]) -> Option<Req> {
         g.sign_errors.push("body lacks sign or data".into());
         return None;
     };
-    let Some(plain) = g.signing_key.decrypt_chunked_hex(sign) else {
+    let Some(plain) = decrypt_chunked_hex(&g.signing_key, sign) else {
         g.sign_errors
             .push("sign does not decrypt with the signing key in 64-byte chunks".into());
         return None;
@@ -457,7 +385,7 @@ fn decode_request(g: &mut Inner, body: &[u8]) -> Option<Req> {
             .push("k and i must be 16 decimal digits with no leading zero".into());
         return None;
     }
-    let expected_h = rawrsa::to_hex(&Md5::digest(format!("admin{}", g.password).as_bytes()));
+    let expected_h = to_hex(&Md5::digest(format!("admin{}", g.password).as_bytes()));
     if h != expected_h {
         g.sign_errors.push("h is not md5(admin + password)".into());
     }
@@ -615,7 +543,7 @@ fn login(shared: &Shared, body: &[u8]) -> Response {
         .payload
         .pointer("/params/password")
         .and_then(Value::as_str)
-        .and_then(|hex| g.password_key.decrypt_chunked_hex(hex));
+        .and_then(|hex| decrypt_chunked_hex(&g.password_key, hex));
     if given.as_deref() != Some(g.password.as_bytes()) {
         g.attempts_left -= 1;
         let left = g.attempts_left;
@@ -741,20 +669,21 @@ mod tests {
     }
 
     #[test]
-    fn rsa_round_trips_with_long_messages() {
-        let mut rng = Random::new();
-        let key =
-            Rsa::from_hex(keys::signing::N, keys::signing::E, Some(keys::signing::D)).expect("key");
+    fn long_messages_round_trip_through_chunked_hex() {
+        use keys::signing as sg;
+        let key = private_key(sg::N, sg::E, sg::D, sg::P, sg::Q).expect("key");
+        assert_eq!(key.size(), 64);
         let msg = vec![b'x'; 150];
-        let hex = key.encrypt_chunked_hex(&msg, &mut rng).expect("encrypt");
+        let mut rng = Random::new();
+        let mut hex = String::new();
+        for chunk in msg.chunks(53) {
+            let ct = key
+                .to_public_key()
+                .encrypt(&mut rng, Pkcs1v15Encrypt, chunk)
+                .expect("encrypt");
+            hex.push_str(&to_hex(&ct));
+        }
         assert_eq!(hex.len(), 2 * 64 * 3);
-        assert_eq!(key.decrypt_chunked_hex(&hex), Some(msg));
-        let big = Rsa::from_hex(
-            keys::password::N,
-            keys::password::E,
-            Some(keys::password::D),
-        )
-        .expect("key");
-        assert_eq!(big.size(), 128);
+        assert_eq!(decrypt_chunked_hex(&key, &hex), Some(msg));
     }
 }
