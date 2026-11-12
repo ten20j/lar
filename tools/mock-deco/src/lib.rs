@@ -5,8 +5,14 @@
 //! instead of being mirrored here. Bodies: card MK.
 
 pub mod keys;
+#[doc(hidden)]
+pub mod server;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 /// A mock client the Deco reports.
 #[derive(Clone, Debug)]
@@ -60,6 +66,9 @@ pub enum Fault {
 /// The running mock.
 pub struct MockDeco {
     addr: SocketAddr,
+    shared: Arc<server::Shared>,
+    shutdown: watch::Sender<bool>,
+    task: JoinHandle<()>,
 }
 
 impl MockDeco {
@@ -70,11 +79,39 @@ impl MockDeco {
 
     /// Like [`MockDeco::start`], on a given address (the binary uses a fixed port).
     pub async fn start_on(
-        _addr: SocketAddr,
-        _password: &str,
-        _attempts: u32,
+        addr: SocketAddr,
+        password: &str,
+        attempts: u32,
     ) -> anyhow::Result<MockDeco> {
-        todo!("card MK")
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        let addr = listener.local_addr()?;
+        let (shutdown, rx) = watch::channel(false);
+        let shared = Arc::new(server::Shared::new(password, attempts, rx.clone())?);
+        let app = axum::Router::new()
+            .fallback(server::handle)
+            .with_state(shared.clone());
+        let task = tokio::spawn(async move {
+            let mut rx = rx;
+            let stopping = async move {
+                while !*rx.borrow() {
+                    if rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            };
+            if let Err(e) = axum::serve(listener, app)
+                .with_graceful_shutdown(stopping)
+                .await
+            {
+                tracing::warn!("mock deco server ended: {e}");
+            }
+        });
+        Ok(MockDeco {
+            addr,
+            shared,
+            shutdown,
+            task,
+        })
     }
 
     /// `http://127.0.0.1:PORT`.
@@ -83,42 +120,45 @@ impl MockDeco {
     }
 
     /// Replaces the Deco units.
-    pub fn set_units(&self, _units: Vec<MockUnit>) {
-        todo!("card MK")
+    pub fn set_units(&self, units: Vec<MockUnit>) {
+        self.shared.set_units(units)
     }
 
     /// Replaces the clients of one unit (`"default"` lists all).
-    pub fn set_clients(&self, _unit_mac: &str, _clients: Vec<MockClient>) {
-        todo!("card MK")
+    pub fn set_clients(&self, unit_mac: &str, clients: Vec<MockClient>) {
+        self.shared.set_clients(unit_mac, clients)
     }
 
     /// Makes the next `n` admin requests fail this way.
-    pub fn fail_next(&self, _n: usize, _fault: Fault) {
-        todo!("card MK")
+    pub fn fail_next(&self, n: usize, fault: Fault) {
+        self.shared.fail_next(n, fault)
     }
 
     /// Ends the current session, as another owner login would.
     pub fn kick(&self) {
-        todo!("card MK")
+        self.shared.kick()
     }
 
     /// Login attempts so far, right or wrong.
     pub fn logins(&self) -> u32 {
-        todo!("card MK")
+        self.shared.logins()
     }
 
     /// `keys`, `auth`, `login`, `device_list`, `client_list aa-...`, `logout`, in order.
     pub fn requests(&self) -> Vec<String> {
-        todo!("card MK")
+        self.shared.requests()
     }
 
     /// Every signature problem found ("s was 123, expected 456"); tests assert it is empty.
     pub fn sign_errors(&self) -> Vec<String> {
-        todo!("card MK")
+        self.shared.sign_errors()
     }
 
     /// Stops listening.
     pub async fn stop(self) {
-        todo!("card MK")
+        // A hung request waits on this signal too, so shutdown cannot stall on it.
+        self.shutdown.send_replace(true);
+        // The task only ends once open connections finish; do not wait longer than a moment.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.task).await;
     }
 }
