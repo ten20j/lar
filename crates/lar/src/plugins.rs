@@ -18,6 +18,8 @@ pub fn compiled_in() -> &'static [&'static str] {
         "ntfy",
         #[cfg(feature = "pushover")]
         "pushover",
+        #[cfg(feature = "zwave")]
+        "zwave",
     ]
 }
 
@@ -36,6 +38,8 @@ pub fn new_plugin(domain: &str) -> Option<Box<dyn Integration>> {
         "ntfy" => Some(Box::new(lar_plugin_ntfy::Ntfy::default())),
         #[cfg(feature = "pushover")]
         "pushover" => Some(Box::new(lar_plugin_pushover::Pushover::default())),
+        #[cfg(feature = "zwave")]
+        "zwave" => Some(Box::new(lar_plugin_zwave::Zwave::default())),
         _ => None,
     }
 }
@@ -43,6 +47,12 @@ pub fn new_plugin(domain: &str) -> Option<Box<dyn Integration>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "zwave")]
+    #[test]
+    fn zwave_is_compiled_in() {
+        assert!(compiled_in().contains(&"zwave"));
+    }
 
     #[test]
     fn every_compiled_in_domain_builds_a_plugin_with_that_domain() {

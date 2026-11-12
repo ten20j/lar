@@ -8,13 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "deco", "ui", "history"]
+default = ["store-sqlite", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "deco", "zwave", "ui", "history"]
 home_connect = ["dep:lar-plugin-home-connect"]
 lg_thinq = ["dep:lar-plugin-lg-thinq"]
 pushover = ["dep:lar-plugin-pushover"]
 ntfy = ["dep:lar-plugin-ntfy"]
 dyson = ["dep:lar-plugin-dyson"]
 deco = ["dep:lar-plugin-deco"]
+zwave = ["dep:lar-plugin-zwave"]
 store-sqlite = ["lar-store/sqlite"]
 store-redb = ["lar-store/redb"]
 history = ["lar-history/sqlite"]
@@ -40,6 +41,7 @@ lar-plugin-home-connect = { workspace = true, optional = true }
 lar-plugin-lg-thinq = { workspace = true, optional = true }
 lar-plugin-ntfy = { workspace = true, optional = true }
 lar-plugin-pushover = { workspace = true, optional = true }
+lar-plugin-zwave = { workspace = true, optional = true }
 lar-store.workspace = true
 mimalloc = { workspace = true, optional = true }
 reqwest.workspace = true
@@ -54,6 +56,8 @@ mock-cloud.workspace = true
 mock-deco.workspace = true
 mock-dyson.workspace = true
 mock-ntfy.workspace = true
+mock-zwave.workspace = true
+lar-zwave.workspace = true
 lar-api = { workspace = true, features = ["testing"] }
 lar-history = { workspace = true, features = ["testing"] }
 rusqlite.workspace = true

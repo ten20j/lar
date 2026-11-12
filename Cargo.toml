@@ -8,10 +8,13 @@ members = [
     "plugins/home_connect",
     "plugins/lg_thinq",
     "plugins/pushover",
+    "plugins/zwave",
     "tools/mock-ntfy",
     "tools/mock-cloud",
     "tools/mock-deco",
     "tools/mock-dyson",
+    "tools/mock-zwave",
+    "tools/zwave-cli",
     "xtask",
 ]
 
@@ -42,10 +45,13 @@ lar-plugin-ntfy = { path = "plugins/ntfy" }
 lar-plugin-home-connect = { path = "plugins/home_connect" }
 lar-plugin-lg-thinq = { path = "plugins/lg_thinq" }
 lar-plugin-pushover = { path = "plugins/pushover" }
+lar-plugin-zwave = { path = "plugins/zwave" }
+lar-zwave = { path = "crates/lar-zwave" }
 mock-ntfy = { path = "tools/mock-ntfy" }
 mock-cloud = { path = "tools/mock-cloud" }
 mock-deco = { path = "tools/mock-deco" }
 mock-dyson = { path = "tools/mock-dyson" }
+mock-zwave = { path = "tools/mock-zwave" }
 
 # External crates (versions and features from Phase 0 plan section 5.1)
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "time", "net", "signal", "sync", "io-util"] }
@@ -78,6 +84,9 @@ aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 md-5 = "0.11"
 rand_core = "0.10"
+ccm = "0.6"
+cmac = "0.8"
+rustix = { version = "1", default-features = false, features = ["std", "termios", "fs", "pty"] }
 # dev-only
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tempfile = "3"
