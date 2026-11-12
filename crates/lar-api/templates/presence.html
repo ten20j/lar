@@ -2,5 +2,34 @@
 {% block title %}who's home{% endblock %}
 {% block body %}
 <h1>Who's home</h1>
-<p>This page is not built yet.</p>
+{% if people %}
+<table>
+<tr><th>Person</th><th>Where</th></tr>
+{% for p in people %}
+<tr><td><a href="/ui/entities/{{ p.entity|urlencode }}">{{ p.name }}</a></td><td class="{{ p.class }}">{{ p.text }}</td></tr>
+{% endfor %}
+</table>
+{% else %}
+<p class="muted">No one is tracked yet. Add people to plugins/deco.yaml.</p>
+{% endif %}
+{% if adult_home %}
+<p>Adult home: {{ adult_home }}</p>
+{% endif %}
+{% if error %}
+<p class="bad" role="alert">Could not list the devices: {{ error }}</p>
+{% endif %}
+{% if devices %}
+<h2>Devices on the network ({{ devices.count }})</h2>
+{% for u in devices.units %}
+<h3>{{ u.name }}{% if u.model or u.ip %} <span class="muted">{{ u.model }}{% if u.model and u.ip %} · {% endif %}{{ u.ip }}</span>{% endif %}</h3>
+<table>
+<tr><th>Name</th><th>IP</th><th>MAC</th><th>Connection</th><th>Person</th></tr>
+{% for c in u.clients %}
+<tr{% if not c.online %} class="muted"{% endif %}><td>{{ c.name }}</td><td>{{ c.ip }}</td><td><code>{{ c.mac }}</code></td><td>{{ c.connection }}</td><td>{% if c.person %}{{ c.person }}{% endif %}</td></tr>
+{% else %}
+<tr><td colspan="5" class="muted">No devices.</td></tr>
+{% endfor %}
+</table>
+{% endfor %}
+{% endif %}
 {% endblock %}
