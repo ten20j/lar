@@ -20,9 +20,10 @@ use tracing::debug;
 
 use crate::api::{self, AddMode, AddStatus, RemoveMode, RemoveStatus};
 use crate::cc::{
-    self, Report, association_get, association_set, battery_get, ids, multi_channel_association_get,
-    multi_channel_association_set, parse_supervision_get, supervision_report_success,
-    wake_up_interval_get, wake_up_interval_set, wake_up_no_more_information,
+    self, Report, association_get, association_set, battery_get, ids,
+    multi_channel_association_get, multi_channel_association_set, parse_supervision_get,
+    supervision_report_success, wake_up_interval_get, wake_up_interval_set,
+    wake_up_no_more_information,
 };
 use crate::driver::{Controller, Inner};
 use crate::security::SecurityClass;
@@ -89,7 +90,9 @@ fn s2(inner: &Inner) -> MutexGuard<'_, S2> {
 /// "5 minutes" or "90 seconds", for messages.
 fn say(d: Duration) -> String {
     let s = d.as_secs();
-    if s >= 60 && s % 60 == 0 {
+    if d.as_millis() < 1000 {
+        format!("{} ms", d.as_millis())
+    } else if s >= 60 && s.is_multiple_of(60) {
         format!("{} minutes", s / 60)
     } else {
         format!("{s} seconds")
@@ -280,7 +283,9 @@ pub(crate) async fn include(
                 break;
             }
             AddStatus::Failed => {
-                return Err(Error::Inclusion("the stick could not add the device".into()));
+                return Err(Error::Inclusion(
+                    "the stick could not add the device".into(),
+                ));
             }
             AddStatus::Other(4) => {
                 if !stopped {
@@ -379,6 +384,8 @@ enum Raw {
     Undecryptable(String),
     /// A frame Lar had to send in answer could not be sent.
     SendFailed,
+    /// A Nonce Report arrived and the command that waited for it went out.
+    Resent,
     /// Nothing for the caller (a nonce was answered, a duplicate dropped).
     Nothing,
 }
@@ -415,14 +422,20 @@ struct Session<'a> {
 
 impl Session<'_> {
     /// Sends a command in S2 with the node's current key.
-    async fn send_encrypted(&self, cmd: &[u8]) -> Result<(), Error> {
+    /// Returns `true` if only a Nonce Get went out and the command waits for the Nonce Report.
+    async fn send_encrypted(&self, cmd: &[u8]) -> Result<bool, Error> {
         // One lock, released before the frame goes out.
         let made = s2(self.inner).encapsulate(self.node, cmd);
         match made {
             // With no SPAN the Nonce Get goes first; the command follows on the Nonce Report,
             // which `receive` turns into `Outcome::Resend`.
-            Ok(Encapsulated::Frame(f) | Encapsulated::NeedNonce(f)) => {
-                self.inner.send_plain(self.node, &f).await
+            Ok(Encapsulated::Frame(f)) => {
+                self.inner.send_plain(self.node, &f).await?;
+                Ok(false)
+            }
+            Ok(Encapsulated::NeedNonce(f)) => {
+                self.inner.send_plain(self.node, &f).await?;
+                Ok(true)
             }
             Err(e) => {
                 debug!("cannot encrypt for node {}: {e}", self.node);
@@ -434,9 +447,31 @@ impl Session<'_> {
     /// Sends a command to the node: in S2 once the node is secure, otherwise as it is.
     async fn send_cmd(&self, cmd: &[u8]) -> Result<(), Error> {
         if self.secure {
-            self.send_encrypted(cmd).await
+            self.send_encrypted(cmd).await.map(|_| ())
         } else {
             self.inner.send_plain(self.node, cmd).await
+        }
+    }
+
+    /// Sends a command that has no answer, and waits until it has really left. S2 keeps one
+    /// held command per node, so the next command must not start before the Nonce Report came.
+    async fn send_settled(&mut self, cmd: &[u8]) -> Result<(), Error> {
+        if !self.secure {
+            return self.inner.send_plain(self.node, cmd).await;
+        }
+        if !self.send_encrypted(cmd).await? {
+            return Ok(());
+        }
+        let deadline = Instant::now() + SETUP_STEP;
+        loop {
+            let Ok(Some(raw)) = timeout_at(deadline, self.rx.recv()).await else {
+                return Err(Error::Timeout("the nonce report of a new node"));
+            };
+            match self.receive(raw).await {
+                Raw::Resent => return Ok(()),
+                Raw::SendFailed => return Err(Error::Rejected("a frame to a new node")),
+                _ => {}
+            }
         }
     }
 
@@ -460,7 +495,7 @@ impl Session<'_> {
                 Raw::Nothing
             }
             Outcome::Resend(frame) => match self.inner.send_plain(self.node, &frame).await {
-                Ok(()) => Raw::Nothing,
+                Ok(()) => Raw::Resent,
                 Err(_) => Raw::SendFailed,
             },
             Outcome::Failed { reason, reply } => {
@@ -488,7 +523,7 @@ impl Session<'_> {
             match action {
                 Action::Send { plain, key } => {
                     let sent = if key.is_some() {
-                        self.send_encrypted(&plain).await
+                        self.send_encrypted(&plain).await.map(|_| ())
                     } else {
                         self.inner.send_plain(self.node, &plain).await
                     };
@@ -577,10 +612,7 @@ impl Session<'_> {
                 if key.is_some() {
                     boot.echo_seen = true;
                 }
-                let actions = sm.step(Input::FromNode {
-                    plain: &plain,
-                    key,
-                });
+                let actions = sm.step(Input::FromNode { plain: &plain, key });
                 self.apply(sm, boot, actions, ui).await
             }
             Raw::Undecryptable(why) => {
@@ -588,7 +620,10 @@ impl Session<'_> {
                     // The node's KEX Set echo must open with the temporary key. If it does not,
                     // the PIN was wrong: fail at once, as Z-Wave JS does, instead of waiting for
                     // the 240 s timer. KEX Fail goes out in the clear.
-                    debug!("node {}: first encrypted frame unreadable: {why}", self.node);
+                    debug!(
+                        "node {}: first encrypted frame unreadable: {why}",
+                        self.node
+                    );
                     let mut fail = S2_KEX_FAIL.to_vec();
                     fail.push(KEX_FAIL_DECRYPT);
                     if let Err(e) = self.inner.send_plain(self.node, &fail).await {
@@ -607,7 +642,7 @@ impl Session<'_> {
                 let actions = sm.step(Input::SendFailed);
                 self.apply(sm, boot, actions, ui).await
             }
-            Raw::Plain(_) | Raw::Nothing => Step::Continue,
+            Raw::Plain(_) | Raw::Resent | Raw::Nothing => Step::Continue,
         }
     }
 
@@ -678,12 +713,13 @@ impl Session<'_> {
             (association_set(1, &[own]), association_get(1))
         };
         let mut lifeline = false;
-        if self.send_cmd(&set).await.is_ok() {
+        if self.send_settled(&set).await.is_ok() {
             // Ask back, so "set" means the node says so.
             let report = self
                 .ask(&get, |r| matches!(r, Report::Association { group: 1, .. }))
                 .await;
-            lifeline = matches!(report, Some(Report::Association { nodes, .. }) if nodes.contains(&own));
+            lifeline =
+                matches!(report, Some(Report::Association { nodes, .. }) if nodes.contains(&own));
         }
         if lifeline {
             ui.status("Lifeline set: the device reports to Lar.");
@@ -700,7 +736,7 @@ impl Session<'_> {
         if let Some(Report::WakeUpInterval { seconds, .. }) = report {
             wake_up_seconds = Some(seconds);
             // Same interval, with Lar as the one to wake up.
-            if let Err(e) = self.send_cmd(&wake_up_interval_set(seconds, own)).await {
+            if let Err(e) = self.send_settled(&wake_up_interval_set(seconds, own)).await {
                 debug!("wake up interval set failed: {e}");
             } else {
                 ui.status(&format!("Wake-up interval {seconds} s, destination Lar."));

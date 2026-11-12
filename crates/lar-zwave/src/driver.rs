@@ -217,7 +217,7 @@ impl Inner {
     /// Sends the raw commands of `node` (before S2 is removed, so Nonce Gets and KEX frames
     /// too) to the returned receiver, until the guard drops. The node still counts as heard, but
     /// it gives no `Event`. Replaces an earlier route.
-        pub(crate) fn route_node(
+    pub(crate) fn route_node(
         self: &Arc<Self>,
         node: NodeId,
     ) -> (mpsc::UnboundedReceiver<Vec<u8>>, RouteGuard) {
@@ -229,7 +229,7 @@ impl Inner {
     /// Sends every request frame from the stick that is not an application command
     /// (Add/Remove Node status, application updates) to the returned receiver, until the guard
     /// drops. With no subscriber such frames are dropped with a debug line.
-        pub(crate) fn subscribe_status(
+    pub(crate) fn subscribe_status(
         self: &Arc<Self>,
     ) -> (mpsc::UnboundedReceiver<Frame>, StatusGuard) {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -238,7 +238,7 @@ impl Inner {
     }
 
     /// D63: records a node's class; plain reports from it are dropped from now on.
-        pub(crate) fn set_class(&self, node: NodeId, class: SecurityClass) {
+    pub(crate) fn set_class(&self, node: NodeId, class: SecurityClass) {
         lock(&self.s2).set_class(node, class);
     }
 
@@ -299,7 +299,7 @@ impl Inner {
     }
 
     /// Sends a command as it is (plain commands, and S2 frames already built, such as Nonce Reports).
-        pub(crate) async fn send_plain(&self, node: NodeId, command: &[u8]) -> Result<(), Error> {
+    pub(crate) async fn send_plain(&self, node: NodeId, command: &[u8]) -> Result<(), Error> {
         let _gate = self.tx_gate.lock().await;
         self.transmit(node, command).await
     }

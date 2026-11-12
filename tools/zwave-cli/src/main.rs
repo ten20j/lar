@@ -6,6 +6,7 @@
 mod backup;
 mod info;
 mod keys;
+mod pair;
 mod port;
 mod watch;
 
@@ -111,7 +112,12 @@ async fn main() -> anyhow::Result<()> {
             capture,
             duration,
         } => watch::run(port, secrets.as_deref(), capture.as_deref(), duration).await,
-        Command::Include { .. } | Command::Exclude { .. } => todo!("card IN"),
+        Command::Include {
+            secrets,
+            no_pin,
+            wait,
+        } => pair::include(port, &secrets, no_pin, wait).await,
+        Command::Exclude { wait } => pair::exclude(port, wait).await,
     }
 }
 
