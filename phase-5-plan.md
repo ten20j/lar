@@ -69,6 +69,13 @@ From Claude's shell, read-only:
 - `lsof` shows nothing holding it open (Z-Wave JS stopped on 2026-11-07; the HA VM has been off since 2026-11-09/10).
 - Which Z-Wave chip and firmware sit behind the serial chip is unknown until the first `zwave-cli info` (L1). The main plan says 700 or 800 series. 700-series firmware older than SDK 7.17.2 has a known lock-up bug; L1 records the version.
 
+**First contact (L1 steps 1–3, done 2026-11-12 ahead of the pairing session):**
+
+- `zwave-cli info`: library **Z-Wave 7.23**, chip type 8 version 0 (800 series), manufacturer 0x0000, product type 0x0004, id 0x0004, home id **CB1544AD**, the stick is node **1**, RF region **USA (Long Range), 0x09**. Nodes 2, 3, 4, 5, 6, 7 and 9: seven sleeping notification sensors (generic 0x07, specific 0x01), the old pairings of the 7 Ring sensors. 7.23 is past the 7.17.2 lock-up bug: no firmware update needed.
+- The stick was in **16-bit node id mode** (left by Z-Wave JS), and the first `info` misread it. Two fixes, commit d4423be: the Serial API Setup list's extended bitmask starts at byte 2, not 1; Memory Get Id now runs after the switch to 8-bit ids. The driver sets 8-bit ids at every start (D62).
+- **NVM backup before any change:** `~/Library/Application Support/Lar/zwave-nvm-CB1544AD-before.bin`, 40,960 bytes, mode 0600, SHA-256 `a589df56e955e4547bd9cd2bd0973a63f1dc6d60e84c9e34eda0694cfd25943a`. The home id appears inside it. Read with function 0x3D. The stick answered normally right after, with no soft reset.
+- **Keys:** `zwave-cli keys` added `zwave_s2_access_control`, `zwave_s2_authenticated` and `zwave_s2_unauthenticated` to the live `secrets.yaml` (still 0600). `zwave-cli watch --secrets …` reads them and runs on the stick. **Jim: back up `secrets.yaml` together with the NVM backup.**
+
 ### 2.2 The sensors
 
 From main plan §4.6: 5 Ring Alarm Contact Sensors (gen 2) and 2 Ring Alarm Flood & Freeze Sensors, all Z-Wave. **Expected, to be confirmed in L1:** they ask for S2 Authenticated, report through Notification v8 wrapped in Supervision, send battery reports, and wake up every few hours. Their node ids in the old network are unknown until L1's `info`; pairing gives them new ids anyway.
