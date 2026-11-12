@@ -76,13 +76,25 @@ pub enum Connection {
 
 impl Connection {
     /// `wired`, `band2_4`, `band5`, `band6`; anything else is `Other(s)`.
-    pub fn parse(_s: &str) -> Connection {
-        todo!("card PA")
+    pub fn parse(s: &str) -> Connection {
+        match s {
+            "wired" => Connection::Wired,
+            "band2_4" => Connection::Band2_4,
+            "band5" => Connection::Band5,
+            "band6" => Connection::Band6,
+            other => Connection::Other(other.to_string()),
+        }
     }
 
     /// `wired`, `2.4 GHz`, `5 GHz`, `6 GHz`, or the raw text.
     pub fn label(&self) -> String {
-        todo!("card PA")
+        match self {
+            Connection::Wired => "wired".to_string(),
+            Connection::Band2_4 => "2.4 GHz".to_string(),
+            Connection::Band5 => "5 GHz".to_string(),
+            Connection::Band6 => "6 GHz".to_string(),
+            Connection::Other(s) => s.clone(),
+        }
     }
 }
 
@@ -133,24 +145,101 @@ pub enum ModelError {
 }
 
 /// `result` of `device_list`. A unit without a valid `mac` is skipped (logged at debug).
-pub fn parse_units(_result: &serde_json::Value) -> Result<Vec<DecoUnit>, ModelError> {
-    todo!("card PA")
+pub fn parse_units(result: &serde_json::Value) -> Result<Vec<DecoUnit>, ModelError> {
+    let list = result
+        .get("device_list")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ModelError::Shape("no device_list".to_string()))?;
+    let mut units = Vec::with_capacity(list.len());
+    for item in list {
+        let Some(mac) = text(item, "mac").and_then(Mac::parse) else {
+            tracing::debug!("skipping a Deco unit without a valid MAC");
+            continue;
+        };
+        let custom = text(item, "custom_nickname")
+            .map(decode_name)
+            .filter(|n| !n.is_empty());
+        let preset = text(item, "nickname")
+            .map(preset_name)
+            .filter(|n| !n.is_empty());
+        units.push(DecoUnit {
+            mac,
+            name: custom.or(preset).unwrap_or_else(|| mac.to_string()),
+            ip: valid_ip(item, "device_ip"),
+            main: text(item, "role") == Some("master"),
+            model: text(item, "device_model").unwrap_or_default().to_string(),
+            hardware: text(item, "hardware_ver").unwrap_or_default().to_string(),
+            firmware: text(item, "software_ver").unwrap_or_default().to_string(),
+        });
+    }
+    Ok(units)
 }
 
 /// `result` of `client_list`; `unit` is the Deco it was asked for (`None` for "default").
 pub fn parse_clients(
-    _result: &serde_json::Value,
-    _unit: Option<Mac>,
+    result: &serde_json::Value,
+    unit: Option<Mac>,
 ) -> Result<Vec<Client>, ModelError> {
-    todo!("card PA")
+    let list = result
+        .get("client_list")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ModelError::Shape("no client_list".to_string()))?;
+    let mut clients = Vec::with_capacity(list.len());
+    for item in list {
+        let Some(mac) = text(item, "mac").and_then(Mac::parse) else {
+            tracing::debug!("skipping a client without a valid MAC");
+            continue;
+        };
+        clients.push(Client {
+            mac,
+            name: text(item, "name").map(decode_name).unwrap_or_default(),
+            ip: valid_ip(item, "ip"),
+            // The Deco may leave `online` out; a listed client is then taken as online.
+            online: item.get("online").and_then(|v| v.as_bool()).unwrap_or(true),
+            connection: Connection::parse(text(item, "connection_type").unwrap_or_default()),
+            interface: text(item, "interface").unwrap_or_default().to_string(),
+            unit,
+        });
+    }
+    Ok(clients)
+}
+
+/// A string field of a JSON object, if present.
+fn text<'a>(item: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    item.get(key).and_then(|v| v.as_str())
+}
+
+/// An IP field kept only when it parses as IPv4 or IPv6 (the Deco writes `UNKNOWN`).
+fn valid_ip(item: &serde_json::Value, key: &str) -> Option<String> {
+    text(item, key)
+        .map(str::trim)
+        .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
+        .map(str::to_string)
 }
 
 /// base64 to UTF-8, with the fallbacks in the plan's section 2.2.
-pub fn decode_name(_raw: &str) -> String {
-    todo!("card PA")
+pub fn decode_name(raw: &str) -> String {
+    let decoded = crate::crypto::b64_decode(raw.trim())
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        // Real names have no control characters; random bytes that happen to be UTF-8 often do.
+        .filter(|s| !s.chars().any(char::is_control));
+    let name = decoded.unwrap_or_else(|| raw.to_string());
+    match name
+        .strip_prefix("<Error Decoding ")
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        Some(inner) => inner.to_string(),
+        None => name,
+    }
 }
 
 /// `living_room` becomes `Living room`.
-pub fn preset_name(_key: &str) -> String {
-    todo!("card PA")
+pub fn preset_name(key: &str) -> String {
+    let spaced = key.replace('_', " ");
+    let mut chars = spaced.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }

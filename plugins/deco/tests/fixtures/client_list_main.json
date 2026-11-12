@@ -1,0 +1,62 @@
+{
+  "client_list": [
+    {
+      "mac": "AA-BB-CC-00-00-01",
+      "name": "SmltJ3MgaVBob25l",
+      "ip": "192.168.68.20",
+      "online": true,
+      "connection_type": "band5",
+      "interface": "main",
+      "up_speed": 120,
+      "down_speed": 340
+    },
+    {
+      "mac": "AA-BB-CC-00-00-02",
+      "name": "S2l0Y2hlbiBFY2hv",
+      "ip": "192.168.68.21",
+      "online": true,
+      "connection_type": "band2_4",
+      "interface": "main",
+      "up_speed": 1,
+      "down_speed": 2
+    },
+    {
+      "mac": "AA-BB-CC-00-00-03",
+      "name": "QsO8cm8gRHJ1Y2tlcg==",
+      "ip": "192.168.68.22",
+      "online": true,
+      "connection_type": "wired",
+      "interface": "main",
+      "up_speed": 0,
+      "down_speed": 0
+    },
+    {
+      "mac": "AA-BB-CC-00-00-04",
+      "name": "R3Vlc3QgTGFwdG9w",
+      "ip": "192.168.68.90",
+      "online": true,
+      "connection_type": "band5",
+      "interface": "guest",
+      "up_speed": 5,
+      "down_speed": 9
+    },
+    {
+      "mac": "AA-BB-CC-00-00-05",
+      "name": "VGhlcm1vc3RhdA==",
+      "ip": "192.168.68.23",
+      "online": false,
+      "connection_type": "band2_4",
+      "interface": "main",
+      "up_speed": 0,
+      "down_speed": 0
+    },
+    {
+      "mac": "nope",
+      "name": "U29ub3M=",
+      "ip": "192.168.68.24",
+      "online": true,
+      "connection_type": "wired",
+      "interface": "main"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+# AES-128-CBC (PKCS#7) of {"operation":"read"} with key "1234567890123456" and IV "6543210987654321".
+# Made with LibreSSL 3.3.6, the hex being the ASCII of the digits:
+#   printf '%s' '{"operation":"read"}' | /usr/bin/openssl enc -aes-128-cbc -K 31323334353637383930313233343536 -iv 36353433323130393837363534333231 -base64 -A
+fRWsWuU+ZK9hMddivIRSDu2X77PSFh50KGPf9hkkHag=
