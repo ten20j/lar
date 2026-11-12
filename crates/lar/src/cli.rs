@@ -778,6 +778,12 @@ fn service_inner(client: &ClientArgs, action: ServiceAction) -> Result<(), Fail>
             let file = lar_platform::install(&spec, &home, &SystemRunner).map_err(platform)?;
             println!("Installed {}", file.display());
             println!("Logs: {}", spec.log_file.display());
+            if cfg!(target_os = "macos") {
+                println!(
+                    "App: {} (allow Lar under System Settings > Privacy & Security > Local Network)",
+                    lar_platform::service::app_bundle_path(&home).display()
+                );
+            }
         }
         ServiceAction::Uninstall => {
             lar_platform::uninstall(&home, &SystemRunner).map_err(platform)?;

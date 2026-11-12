@@ -39,6 +39,11 @@ pub fn launchd_plist(spec: &ServiceSpec) -> String {
         out.push_str(&arg(a));
     }
     out.push_str("\t</array>\n");
+    // Ties the job to the app bundle that `install_launchd` builds, so macOS privacy settings
+    // (Local Network) show and remember it as "Lar".
+    out.push_str("\t<key>AssociatedBundleIdentifiers</key>\n\t<array>\n");
+    out.push_str(&arg(SERVICE_LABEL));
+    out.push_str("\t</array>\n");
     out.push_str("\t<key>RunAtLoad</key>\n\t<true/>\n");
     // Restart after a crash or kill, but not after a clean exit (`SuccessfulExit` false).
     out.push_str("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n");
@@ -112,12 +117,69 @@ pub fn status(runner: &dyn Runner) -> Result<String, PlatformError> {
     }
 }
 
-/// macOS: writes `~/Library/LaunchAgents/<label>.plist` and bootstraps it into the user's GUI domain.
+/// The `Info.plist` of the app bundle that wraps the `lar` binary on macOS.
+///
+/// macOS only asks for, and remembers, Local Network permission for a program inside an app
+/// bundle with a fixed bundle identifier. A bare binary started by launchd is denied without a
+/// prompt and its connections to LAN devices fail with "No route to host".
+pub fn app_info_plist() -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n<dict>\n\
+\t<key>CFBundleIdentifier</key>\n\t<string>{SERVICE_LABEL}</string>\n\
+\t<key>CFBundleName</key>\n\t<string>Lar</string>\n\
+\t<key>CFBundleExecutable</key>\n\t<string>lar</string>\n\
+\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
+\t<key>CFBundleShortVersionString</key>\n\t<string>{v}</string>\n\
+\t<key>CFBundleVersion</key>\n\t<string>{v}</string>\n\
+\t<key>LSUIElement</key>\n\t<true/>\n\
+\t<key>NSLocalNetworkUsageDescription</key>\n\
+\t<string>Lar controls fans, heaters and the router on your home network.</string>\n\
+</dict>\n</plist>\n",
+        v = env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// Where the app bundle goes: `~/Applications/Lar.app`.
+pub fn app_bundle_path(home: &Path) -> PathBuf {
+    home.join("Applications/Lar.app")
+}
+
+/// Builds `~/Applications/Lar.app` around a copy of `exe`, signs it, and returns the copy's path.
+fn build_app_bundle(
+    exe: &Path,
+    home: &Path,
+    runner: &dyn Runner,
+) -> Result<PathBuf, PlatformError> {
+    let app = app_bundle_path(home);
+    let bin_dir = app.join("Contents/MacOS");
+    fs::create_dir_all(&bin_dir)?;
+    fs::write(app.join("Contents/Info.plist"), app_info_plist())?;
+    let bin = bin_dir.join("lar");
+    // Never copy over a signed binary in place: the next exec of it gets SIGKILLed.
+    remove_if_exists(&bin)?;
+    fs::copy(exe, &bin)?;
+    let app_arg = app.to_string_lossy();
+    check(
+        "codesign",
+        runner.run("codesign", &["--force", "--sign", "-", &app_arg])?,
+    )?;
+    Ok(bin)
+}
+
+/// macOS: builds the app bundle, writes `~/Library/LaunchAgents/<label>.plist` that runs the
+/// bundle's binary, and bootstraps it into the user's GUI domain.
 pub fn install_launchd(
     spec: &ServiceSpec,
     home: &Path,
     runner: &dyn Runner,
 ) -> Result<PathBuf, PlatformError> {
+    let spec = &ServiceSpec {
+        exe: build_app_bundle(&spec.exe, home, runner)?,
+        config_dir: spec.config_dir.clone(),
+        log_file: spec.log_file.clone(),
+    };
     let plist = plist_path(home);
     if let Some(dir) = plist.parent() {
         fs::create_dir_all(dir)?;
@@ -132,21 +194,27 @@ pub fn install_launchd(
     // Reinstalling over a loaded agent would fail with "already bootstrapped", so unload first.
     let _ = runner.run("launchctl", &["bootout", &target]);
     let plist_arg = plist.to_string_lossy();
-    check(
-        "launchctl bootstrap",
-        runner.run(
-            "launchctl",
-            &["bootstrap", &gui_domain(runner)?, &plist_arg],
-        )?,
-    )?;
+    let domain = gui_domain(runner)?;
+    let mut result = runner.run("launchctl", &["bootstrap", &domain, &plist_arg])?;
+    if result.0 != 0 {
+        // Right after a bootout, launchd often answers "Bootstrap failed: 5" while it is still
+        // tearing the old job down; one retry a moment later succeeds.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        result = runner.run("launchctl", &["bootstrap", &domain, &plist_arg])?;
+    }
+    check("launchctl bootstrap", result)?;
     Ok(plist)
 }
 
-/// macOS: boots the agent out (if loaded) and deletes its plist.
+/// macOS: boots the agent out (if loaded) and deletes its plist and app bundle.
 pub fn uninstall_launchd(home: &Path, runner: &dyn Runner) -> Result<(), PlatformError> {
     // Not loaded is fine; the goal is that it ends up unloaded.
     let _ = runner.run("launchctl", &["bootout", &service_target(runner)?]);
-    remove_if_exists(&plist_path(home))
+    remove_if_exists(&plist_path(home))?;
+    match fs::remove_dir_all(app_bundle_path(home)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
 }
 
 /// macOS: reads `launchctl print gui/<uid>/<label>`.

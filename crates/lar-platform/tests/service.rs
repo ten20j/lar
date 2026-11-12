@@ -66,9 +66,13 @@ impl Drop for TempDir {
     }
 }
 
+/// A spec whose `exe` is a real (fake) binary under `home`, so the app bundle can copy it.
 fn plain_spec(home: &Path) -> ServiceSpec {
+    let exe = home.join("bin/lar");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"fake lar binary").unwrap();
     ServiceSpec {
-        exe: "/usr/local/bin/lar".into(),
+        exe,
         config_dir: home.join("lar-config"),
         log_file: home.join("Library/Logs/Lar/lar.log"),
     }
@@ -98,6 +102,10 @@ fn plist_golden_with_spaces_and_ampersand() {
 		<string>/Users/jim he/My &lt;Config&gt;</string>
 		<string>--log-file</string>
 		<string>/Users/jim he/Logs/lar.log</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>dev.lar.hub</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -159,12 +167,27 @@ fn install_launchd_writes_plist_and_runs_bootout_then_bootstrap() {
         path,
         home.path().join("Library/LaunchAgents/dev.lar.hub.plist")
     );
+    let app = home.path().join("Applications/Lar.app");
+    let bundled = app.join("Contents/MacOS/lar");
+    assert_eq!(std::fs::read(&bundled).unwrap(), b"fake lar binary");
+    assert_eq!(
+        std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap(),
+        lar_platform::service::app_info_plist()
+    );
+    let bundled_spec = ServiceSpec {
+        exe: bundled,
+        ..spec.clone()
+    };
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        launchd_plist(&spec)
+        launchd_plist(&bundled_spec)
     );
     assert!(home.path().join("Library/Logs/Lar").is_dir());
     let calls = runner.calls();
+    assert!(
+        calls.contains(&format!("codesign --force --sign - {}", app.display())),
+        "{calls:?}"
+    );
     let boot: Vec<&String> = calls
         .iter()
         .filter(|c| c.starts_with("launchctl"))
@@ -218,6 +241,7 @@ fn uninstall_launchd_boots_out_and_deletes_the_file() {
     uninstall_launchd(home.path(), &runner).unwrap();
 
     assert!(!path.exists());
+    assert!(!home.path().join("Applications/Lar.app").exists());
     assert!(
         runner
             .calls()
