@@ -219,7 +219,8 @@ fn valid_ip(item: &serde_json::Value, key: &str) -> Option<String> {
 
 /// base64 to UTF-8, with the fallbacks in the plan's section 2.2.
 pub fn decode_name(raw: &str) -> String {
-    let decoded = base64_decode(raw)
+    let decoded = crate::crypto::b64_decode(raw.trim())
+        .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         // Real names have no control characters; random bytes that happen to be UTF-8 often do.
         .filter(|s| !s.chars().any(char::is_control));
@@ -241,39 +242,4 @@ pub fn preset_name(key: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
-}
-
-/// Strict standard base64 (padding required). A small private decoder: this card may not add a
-/// dependency, and `crypto.rs` belongs to another card.
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let bytes = s.trim().as_bytes();
-    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
-        return None;
-    }
-    let value = |b: u8| -> Option<u32> {
-        match b {
-            b'A'..=b'Z' => Some(u32::from(b - b'A')),
-            b'a'..=b'z' => Some(u32::from(b - b'a') + 26),
-            b'0'..=b'9' => Some(u32::from(b - b'0') + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    let last = bytes.len() / 4 - 1;
-    for (i, quad) in bytes.chunks(4).enumerate() {
-        let pad = quad.iter().rev().take_while(|b| **b == b'=').count();
-        if pad > 2 || (pad > 0 && i != last) {
-            return None;
-        }
-        let mut acc = 0u32;
-        for b in &quad[..4 - pad] {
-            acc = (acc << 6) | value(*b)?;
-        }
-        acc <<= 6 * pad as u32;
-        let triple = acc.to_be_bytes();
-        out.extend_from_slice(&triple[1..4 - pad]);
-    }
-    Some(out)
 }
