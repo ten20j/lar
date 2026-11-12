@@ -8,6 +8,8 @@ password: !secret deco_password
 people: []
 #  - name: Jim
 #    macs: ["aa:bb:cc:dd:ee:01"]
-#  - name: Halmi
-#    macs: ["aa:bb:cc:dd:ee:02"]
-#    adult: false
+#  - name: Stacy
+#    macs: ["aa:bb:cc:dd:ee:02", "aa:bb:cc:dd:ee:03"]   # a phone and a watch
+#  - name: Guest
+#    macs: ["aa:bb:cc:dd:ee:04"]
+#    adult: false                                       # doesn't count for adult_home
