@@ -184,6 +184,8 @@ pub(crate) struct Inner {
     pub(crate) s2: Mutex<S2>,
     /// What the stick said at start-up.
     pub(crate) info: ControllerInfo,
+    /// The network keys Lar has; pairing hands them to the node (card IN).
+    pub(crate) keys: Keys,
     stats: Mutex<BTreeMap<NodeId, Counters>>,
     next_callback: AtomicU8,
     /// Keeps frames to the stick in order: an S2 frame must leave in the order its nonce was drawn.
@@ -194,7 +196,6 @@ pub(crate) struct Inner {
 }
 
 /// While alive, frames from one node go to the pairing code instead of the event stream.
-#[allow(dead_code)] // used by card IN
 pub(crate) struct RouteGuard(Arc<Inner>);
 
 impl Drop for RouteGuard {
@@ -204,7 +205,6 @@ impl Drop for RouteGuard {
 }
 
 /// While alive, Add/Remove Node status frames from the stick go to the pairing code.
-#[allow(dead_code)] // used by card IN
 pub(crate) struct StatusGuard(Arc<Inner>);
 
 impl Drop for StatusGuard {
@@ -217,8 +217,7 @@ impl Inner {
     /// Sends the raw commands of `node` (before S2 is removed, so Nonce Gets and KEX frames
     /// too) to the returned receiver, until the guard drops. The node still counts as heard, but
     /// it gives no `Event`. Replaces an earlier route.
-    #[allow(dead_code)] // used by card IN
-    pub(crate) fn route_node(
+        pub(crate) fn route_node(
         self: &Arc<Self>,
         node: NodeId,
     ) -> (mpsc::UnboundedReceiver<Vec<u8>>, RouteGuard) {
@@ -230,8 +229,7 @@ impl Inner {
     /// Sends every request frame from the stick that is not an application command
     /// (Add/Remove Node status, application updates) to the returned receiver, until the guard
     /// drops. With no subscriber such frames are dropped with a debug line.
-    #[allow(dead_code)] // used by card IN
-    pub(crate) fn subscribe_status(
+        pub(crate) fn subscribe_status(
         self: &Arc<Self>,
     ) -> (mpsc::UnboundedReceiver<Frame>, StatusGuard) {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -240,8 +238,7 @@ impl Inner {
     }
 
     /// D63: records a node's class; plain reports from it are dropped from now on.
-    #[allow(dead_code)] // used by card IN
-    pub(crate) fn set_class(&self, node: NodeId, class: SecurityClass) {
+        pub(crate) fn set_class(&self, node: NodeId, class: SecurityClass) {
         lock(&self.s2).set_class(node, class);
     }
 
@@ -302,8 +299,7 @@ impl Inner {
     }
 
     /// Sends a command as it is (plain commands, and S2 frames already built, such as Nonce Reports).
-    #[allow(dead_code)] // used by card IN
-    pub(crate) async fn send_plain(&self, node: NodeId, command: &[u8]) -> Result<(), Error> {
+        pub(crate) async fn send_plain(&self, node: NodeId, command: &[u8]) -> Result<(), Error> {
         let _gate = self.tx_gate.lock().await;
         self.transmit(node, command).await
     }
@@ -575,6 +571,7 @@ impl Controller {
             link,
             s2: Mutex::new(s2),
             info,
+            keys: cfg.keys.clone(),
             stats: Mutex::new(BTreeMap::new()),
             next_callback: AtomicU8::new(0),
             tx_gate: tokio::sync::Mutex::new(()),
