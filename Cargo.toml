@@ -73,7 +73,7 @@ ring = "0.17"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 mimalloc = "0.1.52"
 toml = "1.2.1"
-rsa = { version = "0.10", default-features = false, features = ["std"] }
+rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 md-5 = "0.11"
