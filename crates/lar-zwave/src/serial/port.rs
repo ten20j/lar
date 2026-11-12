@@ -1,13 +1,18 @@
 //! The serial port: raw, 115,200 baud 8N1, exclusive, driven through `AsyncFd` (D60, card PT).
-
-#![allow(unused_variables)] // bodies are `todo!()` until card PT
+//!
+//! Facts used: POSIX `termios` (`cfmakeraw`, `VMIN`/`VTIME`, `CLOCAL`, `CREAD`); `TIOCEXCL` makes a
+//! later unprivileged `open` fail with `EBUSY` (tty(4), rustix `termios::ioctl_tiocexcl`);
+//! `flock(2)` is the second guard, for programs that open without regard to `TIOCEXCL`.
 
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 
+use rustix::fs::{FlockOperation, Mode, OFlags};
+use rustix::io::Errno;
+use rustix::termios::{ControlModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios};
 use tokio::io::unix::AsyncFd;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -15,15 +20,71 @@ use crate::Error;
 
 /// An open serial port: raw, 115,200 8N1, exclusive (D60).
 pub struct SerialPort {
-    #[allow(dead_code)] // read once card PT fills the bodies
     fd: AsyncFd<OwnedFd>,
 }
 
 impl SerialPort {
     /// Opens the port. `Error::Busy` if another program holds it.
+    ///
+    /// Must run inside a tokio runtime, because the descriptor is registered with its reactor.
     pub fn open(path: &Path) -> Result<SerialPort, Error> {
-        todo!("card PT")
+        let name = path.display().to_string();
+        let open_err = |e: Errno| {
+            // EWOULDBLOCK is what a non-blocking `flock` returns when someone else holds the lock.
+            if e == Errno::BUSY || e == Errno::WOULDBLOCK {
+                Error::Busy(name.clone())
+            } else {
+                Error::Open {
+                    path: name.clone(),
+                    reason: io::Error::from(e).to_string(),
+                }
+            }
+        };
+
+        // O_NOCTTY: the stick must never become our controlling terminal.
+        let fd = rustix::fs::open(
+            path,
+            OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(open_err)?;
+
+        // Exclusive: a second `open` of the path now fails with EBUSY. `flock` additionally
+        // catches a program that already holds the port without TIOCEXCL.
+        rustix::termios::ioctl_tiocexcl(&fd).map_err(open_err)?;
+        rustix::fs::flock(&fd, FlockOperation::NonBlockingLockExclusive).map_err(open_err)?;
+
+        let mut tio = rustix::termios::tcgetattr(&fd).map_err(open_err)?;
+        configure(&mut tio).map_err(open_err)?;
+        rustix::termios::tcsetattr(&fd, OptionalActions::Flush, &tio).map_err(open_err)?;
+        rustix::termios::tcflush(&fd, QueueSelector::IOFlush).map_err(open_err)?;
+
+        // `AsyncFd::new` is deprecated in tokio 1.54 for I/O-safety reasons, but its replacement
+        // `register` is `unsafe`, which the workspace forbids. Our `OwnedFd` owns a valid
+        // descriptor that nothing else closes, which is the case the warning is not about.
+        #[allow(deprecated)]
+        let fd = AsyncFd::new(fd).map_err(|e| Error::Open {
+            path: name.clone(),
+            reason: e.to_string(),
+        })?;
+        Ok(SerialPort { fd })
     }
+}
+
+/// Raw mode, 115,200 baud, 8N1, no flow control, reads return at once (`VMIN` 0, `VTIME` 0).
+fn configure(tio: &mut Termios) -> Result<(), Errno> {
+    tio.make_raw();
+    tio.control_modes.remove(
+        ControlModes::PARENB | ControlModes::PARODD | ControlModes::CSTOPB | ControlModes::CSIZE,
+    );
+    #[cfg(not(any(target_os = "aix", target_os = "nto", target_os = "haiku")))]
+    tio.control_modes.remove(ControlModes::CRTSCTS);
+    tio.control_modes
+        .insert(ControlModes::CS8 | ControlModes::CLOCAL | ControlModes::CREAD);
+    tio.special_codes[SpecialCodeIndex::VMIN] = 0;
+    tio.special_codes[SpecialCodeIndex::VTIME] = 0;
+    tio.set_speed(115_200)?;
+    Ok(())
 }
 
 impl AsyncRead for SerialPort {
@@ -32,7 +93,21 @@ impl AsyncRead for SerialPort {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        todo!("card PT")
+        loop {
+            let mut guard = ready!(self.fd.poll_read_ready(cx))?;
+            let res = guard.try_io(|inner| {
+                rustix::io::read(inner.get_ref(), buf.initialize_unfilled())
+                    .map_err(io::Error::from)
+            });
+            match res {
+                Ok(Ok(n)) => {
+                    buf.advance(n);
+                    return Poll::Ready(Ok(()));
+                }
+                Ok(Err(e)) => return Poll::Ready(Err(e)),
+                Err(_would_block) => continue,
+            }
+        }
     }
 }
 
@@ -42,14 +117,24 @@ impl AsyncWrite for SerialPort {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        todo!("card PT")
+        loop {
+            let mut guard = ready!(self.fd.poll_write_ready(cx))?;
+            match guard
+                .try_io(|inner| rustix::io::write(inner.get_ref(), buf).map_err(io::Error::from))
+            {
+                Ok(res) => return Poll::Ready(res),
+                Err(_would_block) => continue,
+            }
+        }
     }
 
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        todo!("card PT")
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // The kernel queue is the only buffer; `Link` waits for the stick's ACK, not for drain.
+        Poll::Ready(Ok(()))
     }
 
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        todo!("card PT")
+    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // Closing happens on drop, which also releases the flock and the exclusive flag.
+        Poll::Ready(Ok(()))
     }
 }
