@@ -120,9 +120,10 @@ async fn eventually(mut f: impl FnMut() -> bool) {
 #[tokio::test]
 async fn open_runs_the_start_up_sequence() {
     let rig = rig(&[]).await;
-    // Capabilities, version, memory id, controller capabilities, init data, three setup calls
-    // (list, 8-bit ids, RF region), radio on, then protocol info for the stick and both nodes.
-    let mut want = vec![0x07, 0x15, 0x20, 0x05, 0x02, 0x0B, 0x0B, 0x0B, 0x10];
+    // Capabilities, version, controller capabilities, init data, three setup calls (list, 8-bit
+    // ids, RF region), memory id (after the switch to 8-bit ids), radio on, then protocol info
+    // for the stick and both nodes.
+    let mut want = vec![0x07, 0x15, 0x05, 0x02, 0x0B, 0x0B, 0x0B, 0x20, 0x10];
     want.extend([0x41, 0x41, 0x41]);
     assert_eq!(rig.stick.functions(), want);
     let info = rig.ctrl.info();

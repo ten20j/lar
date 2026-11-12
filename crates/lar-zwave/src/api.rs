@@ -340,10 +340,13 @@ pub fn memory_get_id() -> Frame {
 /// node id of the stick (one byte with 8-bit node ids).
 pub fn parse_memory_get_id(frame: &Frame) -> Result<(HomeId, NodeId), Error> {
     let p = need(frame, &[func::MEMORY_GET_ID], 5, "memory get id")?;
-    Ok((
-        HomeId(u32::from_be_bytes([p[0], p[1], p[2], p[3]])),
-        NodeId::from(p[4]),
-    ))
+    // A stick still set to 16-bit node ids answers with two id bytes (Jim's 7.23 stick did,
+    // after Z-Wave JS: `cb 15 44 ad 00 01`).
+    let node = match p.get(5) {
+        Some(&low) => u16::from_be_bytes([p[4], low]),
+        None => NodeId::from(p[4]),
+    };
+    Ok((HomeId(u32::from_be_bytes([p[0], p[1], p[2], p[3]])), node))
 }
 
 /// Get Controller Capabilities.
@@ -453,7 +456,11 @@ pub fn parse_setup_supported(frame: &Frame) -> Result<Vec<u8>, Error> {
             .filter(|bit| p[1] & bit != 0)
             .collect()
     } else {
-        nodes_from_bitmask(&p[1..])
+        // p[1] is the old one-byte bitmask; the extended bitmask follows it (Z-Wave JS
+        // `SerialAPISetupMessages.ts`, `GetSupportedCommandsResponse`: `subarray(1)` of the payload
+        // after the sub-command). Bit 0 is command 1 from SDK 7.19.1 on. Found on Jim's 7.23 stick,
+        // whose reply is `01 ff 9f 80 37 80 …`: reading from p[1] shifted every id by 8.
+        nodes_from_bitmask(&p[2..])
             .into_iter()
             .filter_map(|n| u8::try_from(n).ok())
             .collect()

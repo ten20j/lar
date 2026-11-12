@@ -71,6 +71,10 @@ fn memory_get_id_parses() {
     assert_eq!(home, HomeId(0xDEAD_BEEF));
     assert_eq!(node, 1);
     assert!(parse_memory_get_id(&resp(0x20, &[1, 2, 3, 4])).is_err());
+    // A stick still in 16-bit node id mode (Jim's, as Z-Wave JS left it).
+    let (home, node) =
+        parse_memory_get_id(&resp(0x20, &[0xCB, 0x15, 0x44, 0xAD, 0x00, 0x01])).unwrap();
+    assert_eq!((home, node), (HomeId(0xCB1544AD), 1));
 }
 
 #[test]
@@ -126,11 +130,20 @@ fn setup_replies_parse() {
         parse_setup_supported(&resp(0x0B, &[0x01, 0xA1])).unwrap(),
         vec![0x01, 0x20, 0x80]
     );
-    // Several bytes: bit i of byte k is id k*8+i+1. Byte 0 bits 0, 7; byte 1 bit 4 (0x0D).
+    // Several bytes: the old one-byte mask, then the extended one, where bit i of byte k is id
+    // k*8+i+1. Byte 0 bits 0, 7; byte 1 bit 4 (0x0D).
     assert_eq!(
-        parse_setup_supported(&resp(0x0B, &[0x01, 0x81, 0x10])).unwrap(),
+        parse_setup_supported(&resp(0x0B, &[0x01, 0xFF, 0x81, 0x10])).unwrap(),
         vec![0x01, 0x08, 0x0D]
     );
+    // The real reply of Jim's stick (Z-Wave 7.23, 2026-11-12) lists Get RF Region (0x20) and
+    // Set Node Id Type (0x80).
+    let real = [
+        0x01, 0xFF, 0x9F, 0x80, 0x37, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x80, 0x00,
+    ];
+    let got = parse_setup_supported(&resp(0x0B, &real)).unwrap();
+    assert!(got.contains(&0x20) && got.contains(&0x80), "{got:02X?}");
     // Get Supported is always listed even when the mask forgets it.
     assert_eq!(
         parse_setup_supported(&resp(0x0B, &[0x01, 0x40])).unwrap(),

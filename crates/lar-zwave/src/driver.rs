@@ -690,8 +690,6 @@ async fn start_up(link: &Link) -> Result<ControllerInfo, Error> {
         api::parse_serial_api_capabilities(&r).map_err(|e| at("Get Serial API Capabilities", e))?;
     let r = ask(link, "Get Version", api::get_version()).await?;
     let version = api::parse_version(&r).map_err(|e| at("Get Version", e))?;
-    let r = ask(link, "Memory Get Id", api::memory_get_id()).await?;
-    let (home_id, own_node) = api::parse_memory_get_id(&r).map_err(|e| at("Memory Get Id", e))?;
     let r = ask(
         link,
         "Get Controller Capabilities",
@@ -725,6 +723,11 @@ async fn start_up(link: &Link) -> Result<ControllerInfo, Error> {
             );
         }
     }
+
+    // After the switch to 8-bit node ids: a stick left in 16-bit mode (as Z-Wave JS left Jim's)
+    // answers Memory Get Id and Get Node Protocol Info in the other layout before it.
+    let r = ask(link, "Memory Get Id", api::memory_get_id()).await?;
+    let (home_id, own_node) = api::parse_memory_get_id(&r).map_err(|e| at("Memory Get Id", e))?;
 
     let r = ask(link, "Set RF Receive Mode", api::set_rf_receive_mode(true)).await?;
     if !api::parse_rf_receive_mode(&r).map_err(|e| at("Set RF Receive Mode", e))? {

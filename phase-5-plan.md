@@ -975,7 +975,7 @@ No Lar code, nothing restarted, and the HA VM stays off.
 
 - **Needs:** LK, S2, CC (and MK for tests). **Owns:** `driver.rs` (bodies), `src/testing/mod.rs`, `tests/driver.rs`.
 - **Build:**
-  - **Start-up order:** the link's NAK; Get Serial API Capabilities; Get Version; Memory Get Id; Get Controller Capabilities; Get Init Data; if the setup list has it, set 8-bit node ids and read the RF region; radio on; Get Node Protocol Info for each node. Each failure names its step.
+  - **Start-up order:** the link's NAK; Get Serial API Capabilities; Get Version; Get Controller Capabilities; Get Init Data; if the setup list has it, set 8-bit node ids and read the RF region; Memory Get Id (moved after the 8-bit switch on 2026-11-12: Jim's stick was left in 16-bit mode); radio on; Get Node Protocol Info for each node. Each failure names its step.
   - **Receiving** (D63–D65): S2 frames through `S2::receive`; sends its replies; Supervision Get → Supervision Report first, then the inner report; Wake Up Notification → the event, then No More Information; plain reports from a node with a known class are dropped and counted. Every frame from a node gives exactly one `Event`.
   - **Sending:** a queue of SendData with callback ids 1–255 (never 0); failures counted.
   - **`SimNode`** in `testing/mod.rs`: a sensor made of an `S2` instance and helpers to build its reports; `responder()` plugs it into `MockStick`.
