@@ -329,10 +329,247 @@ async fn call_inner(hub: Hub, path: String, body: Value) -> Result<(), Fail> {
     Ok(())
 }
 
-/// `lar presence [--clients] [--json]`: who is home (card CL builds it).
-pub fn presence(_client: &ClientArgs, _clients: bool, _json: bool) -> ExitCode {
-    eprintln!("lar presence is not built yet");
-    ExitCode::FAILURE
+/// `lar presence [--clients] [--json]`: who is home, from the Deco plugin's entities.
+pub fn presence(client: &ClientArgs, clients: bool, json: bool) -> ExitCode {
+    finish(connect(client).and_then(|hub| block_on(presence_inner(hub, clients, json))))
+}
+
+async fn presence_inner(hub: Hub, clients: bool, json: bool) -> Result<(), Fail> {
+    let all = hub.get_json("/api/states").await?;
+    let tz = jiff::tz::TimeZone::system();
+    let now = jiff::Timestamp::now();
+    // The people come first: a failed `deco.clients` call must not hide them.
+    let reply = if clients {
+        Some(fetch_clients(&hub).await)
+    } else {
+        None
+    };
+    let (devices, call_error) = match reply {
+        Some(Ok(v)) => (Some(v), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
+    if json {
+        let out = presence_json(&all, devices.as_ref());
+        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+    } else {
+        print!("{}", format_presence(&all, &tz, now));
+        if let Some(v) = &devices {
+            println!();
+            print!("{}", format_clients(v));
+        }
+    }
+    match call_error {
+        Some(e) => Err(Fail::Failed(format!("cannot read the device list: {e}"))),
+        None => Ok(()),
+    }
+}
+
+/// The `deco.clients` answer: the `service_response` of the service call.
+async fn fetch_clients(hub: &Hub) -> Result<Value, String> {
+    let reply = hub
+        .send(
+            reqwest::Method::POST,
+            "/api/services/deco/clients?return_response",
+            Some(&Value::Object(Map::new())),
+        )
+        .await
+        .map_err(|f| f.message().to_owned())?
+        .ok()
+        .map_err(|f| f.message().to_owned())?;
+    let value: Value =
+        serde_json::from_str(&reply).map_err(|e| format!("unexpected reply: {e}"))?;
+    let answer = value
+        .get("service_response")
+        .cloned()
+        .unwrap_or(Value::Null);
+    if answer.get("clients").is_some_and(Value::is_array) {
+        Ok(answer)
+    } else {
+        Err("the Deco plugin gave an answer Lar cannot read".into())
+    }
+}
+
+/// The `device_tracker.*` states, sorted by display name (as the web page sorts them).
+fn trackers(all: &Value) -> Vec<&Value> {
+    let mut found: Vec<&Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| text(s, "entity_id").is_some_and(|id| id.starts_with("device_tracker.")))
+        .collect();
+    found.sort_by_cached_key(|s| tracker_name(s).to_lowercase());
+    found
+}
+
+fn tracker_name(s: &Value) -> String {
+    let attr = s
+        .get("attributes")
+        .and_then(|a| text(a, "friendly_name"))
+        .filter(|n| !n.is_empty());
+    match attr {
+        Some(n) => n.to_owned(),
+        None => {
+            let id = text(s, "entity_id").unwrap_or("");
+            id.split_once('.').map_or(id, |(_, rest)| rest).to_owned()
+        }
+    }
+}
+
+/// `yes`, `no` or `unknown` for `binary_sensor.adult_home`.
+fn adult_home(all: &Value) -> &'static str {
+    let sensor = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| text(s, "entity_id") == Some("binary_sensor.adult_home"));
+    match sensor.and_then(|s| text(s, "state")) {
+        Some("on") => "yes",
+        Some("off") => "no",
+        _ => "unknown",
+    }
+}
+
+/// "14:32", "yesterday 22:10", or "2026-11-07 22:10": the time zone and `now` come from the caller.
+fn since_text(since: jiff::Timestamp, now: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
+    let then = since.to_zoned(tz.clone());
+    let today = now.to_zoned(tz.clone()).date();
+    let clock = then.strftime("%H:%M").to_string();
+    if then.date() == today {
+        clock
+    } else if today.yesterday().is_ok_and(|y| y == then.date()) {
+        format!("yesterday {clock}")
+    } else {
+        format!("{} {clock}", then.strftime("%Y-%m-%d"))
+    }
+}
+
+/// The people list and the adult-home line, or the "no one is tracked" note.
+fn format_presence(all: &Value, tz: &jiff::tz::TimeZone, now: jiff::Timestamp) -> String {
+    let people = trackers(all);
+    if people.is_empty() {
+        return "No one is tracked. Add people to plugins/deco.yaml; `lar presence --clients` \
+                lists the devices.\n"
+            .to_owned();
+    }
+    let rows: Vec<(String, &str, String)> = people
+        .iter()
+        .map(|s| {
+            let attrs = s.get("attributes").unwrap_or(&Value::Null);
+            let state = text(s, "state").unwrap_or("");
+            let (label, detail) = match state {
+                "home" => {
+                    let place: Vec<&str> = [text(attrs, "deco"), text(attrs, "connection")]
+                        .into_iter()
+                        .flatten()
+                        .filter(|v| !v.is_empty())
+                        .collect();
+                    ("home", place.join(" · "))
+                }
+                "not_home" => {
+                    let since = text(attrs, "away_since")
+                        .and_then(|t| t.parse::<jiff::Timestamp>().ok())
+                        .map(|t| format!("since {}", since_text(t, now, tz)));
+                    ("away", since.unwrap_or_default())
+                }
+                "unavailable" => ("unavailable", String::new()),
+                _ => ("unknown", String::new()),
+            };
+            (tracker_name(s), label, detail)
+        })
+        .collect();
+    let name_width = rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(0) + 3;
+    let state_width = rows.iter().map(|r| r.1.len()).max().unwrap_or(0) + 3;
+    let mut out = String::new();
+    for (name, label, detail) in &rows {
+        let line = format!("{name:name_width$}{label:state_width$}{detail}");
+        let _ = writeln!(out, "{}", line.trim_end());
+    }
+    let _ = writeln!(out, "Adult home: {}", adult_home(all));
+    out
+}
+
+/// The device table: `DECO  NAME  IP  MAC  CONNECTION  PERSON`, sorted by unit, name, MAC.
+fn format_clients(reply: &Value) -> String {
+    let mut clients: Vec<&Value> = reply
+        .get("clients")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    if clients.is_empty() {
+        return "No devices.\n".to_owned();
+    }
+    let field = |c: &Value, key: &str| text(c, key).unwrap_or("").to_owned();
+    clients.sort_by_cached_key(|c| {
+        (
+            field(c, "unit").to_lowercase(),
+            field(c, "name").to_lowercase(),
+            field(c, "mac"),
+        )
+    });
+    let mut rows: Vec<[String; 6]> = vec![[
+        "DECO".into(),
+        "NAME".into(),
+        "IP".into(),
+        "MAC".into(),
+        "CONNECTION".into(),
+        "PERSON".into(),
+    ]];
+    for c in clients {
+        let mut name = field(c, "name");
+        if c.get("online").and_then(Value::as_bool) == Some(false) {
+            name.push_str(" (offline)");
+        }
+        rows.push([
+            field(c, "unit"),
+            name,
+            field(c, "ip"),
+            field(c, "mac"),
+            field(c, "connection"),
+            field(c, "person"),
+        ]);
+    }
+    let mut widths = [0usize; 6];
+    for row in &rows {
+        for (w, cell) in widths.iter_mut().zip(row) {
+            *w = (*w).max(cell.chars().count());
+        }
+    }
+    let mut out = String::new();
+    for row in &rows {
+        let cells: Vec<String> = row
+            .iter()
+            .zip(widths)
+            .map(|(cell, w)| format!("{cell:w$}"))
+            .collect();
+        let _ = writeln!(out, "{}", cells.join("  ").trim_end());
+    }
+    out
+}
+
+/// `{"people": […], "adult_home": true|false|null, "clients": […]|null}` for `--json`.
+fn presence_json(all: &Value, devices: Option<&Value>) -> Value {
+    let people: Vec<Value> = trackers(all)
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": tracker_name(s),
+                "entity_id": text(s, "entity_id"),
+                "state": text(s, "state"),
+                "attributes": s.get("attributes").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    let adult = match adult_home(all) {
+        "yes" => Value::Bool(true),
+        "no" => Value::Bool(false),
+        _ => Value::Null,
+    };
+    let clients = devices
+        .and_then(|d| d.get("clients").cloned())
+        .unwrap_or(Value::Null);
+    serde_json::json!({ "people": people, "adult_home": adult, "clients": clients })
 }
 
 /// `lar states [prefix] [--attributes]`: entity states from the running hub.
@@ -788,4 +1025,81 @@ fn format_stats(rows: &[Value], csv: bool, tz: &jiff::tz::TimeZone) -> Option<St
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn la() -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::get("America/Los_Angeles").unwrap()
+    }
+
+    fn tracker(id: &str, name: &str, state: &str, attrs: Value) -> Value {
+        let mut attributes = attrs;
+        attributes["friendly_name"] = json!(name);
+        json!({"entity_id": id, "state": state, "attributes": attributes})
+    }
+
+    fn states(adult: &str) -> Value {
+        json!([
+            tracker(
+                "device_tracker.stacy",
+                "Stacy",
+                "not_home",
+                json!({"away_since": "2026-11-11T22:32:00Z"})
+            ),
+            tracker("device_tracker.halmi", "Halmi", "unknown", json!({})),
+            tracker(
+                "device_tracker.jim",
+                "Jim",
+                "home",
+                json!({"deco": "Living room", "connection": "5 GHz"})
+            ),
+            {"entity_id": "binary_sensor.adult_home", "state": adult, "attributes": {}},
+            {"entity_id": "sensor.other", "state": "1", "attributes": {}},
+        ])
+    }
+
+    #[test]
+    fn the_people_list_has_the_exact_text() {
+        // 22:40 UTC is 14:40 in Los Angeles.
+        let now: jiff::Timestamp = "2026-11-11T22:40:00Z".parse().unwrap();
+        assert_eq!(
+            format_presence(&states("on"), &la(), now),
+            "Halmi   unknown\n\
+             Jim     home      Living room · 5 GHz\n\
+             Stacy   away      since 14:32\n\
+             Adult home: yes\n"
+        );
+        assert!(format_presence(&states("off"), &la(), now).ends_with("Adult home: no\n"));
+        assert!(
+            format_presence(&states("unavailable"), &la(), now).ends_with("Adult home: unknown\n")
+        );
+    }
+
+    #[test]
+    fn away_since_yesterday_and_older_use_the_given_zone() {
+        let now: jiff::Timestamp = "2026-11-11T22:40:00Z".parse().unwrap();
+        let at = |s: &str| since_text(s.parse().unwrap(), now, &la());
+        assert_eq!(at("2026-11-11T06:10:00Z"), "yesterday 22:10");
+        assert_eq!(at("2026-11-08T06:10:00Z"), "2026-11-07 22:10");
+    }
+
+    #[test]
+    fn the_client_table_is_sorted_and_marks_offline_devices() {
+        let reply = json!({"clients": [
+            {"mac": "aa:aa:aa:aa:aa:02", "name": "TV", "ip": "192.168.68.30", "unit": "Office",
+             "connection": "Wired", "online": false, "person": null},
+            {"mac": "aa:aa:aa:aa:aa:01", "name": "Jim's iPhone", "ip": "192.168.68.20",
+             "unit": "Living room", "connection": "5 GHz", "online": true, "person": "Jim"},
+        ]});
+        assert_eq!(
+            format_clients(&reply),
+            "DECO         NAME          IP             MAC                CONNECTION  PERSON\n\
+             Living room  Jim's iPhone  192.168.68.20  aa:aa:aa:aa:aa:01  5 GHz       Jim\n\
+             Office       TV (offline)  192.168.68.30  aa:aa:aa:aa:aa:02  Wired\n"
+        );
+    }
 }
