@@ -1,8 +1,6 @@
 //! Command classes this phase uses: bytes to reports, and the few commands Lar sends (card CC).
 //! One file per class; this file holds the shared types and the dispatch.
 
-#![allow(unused_variables)] // bodies are `todo!()` until card CC
-
 pub mod association;
 pub mod basic;
 pub mod battery;
@@ -108,5 +106,19 @@ pub enum CcError {
 
 /// Reads one command. `Ok(None)`: a command this phase doesn't use.
 pub fn parse(cmd: &[u8]) -> Result<Option<Report>, CcError> {
-    todo!("card CC")
+    // Every class has a 1-byte class id and a 1-byte command id.
+    if cmd.len() < 2 {
+        return Err(CcError::Short("command class and command"));
+    }
+    match cmd[0] {
+        ids::BASIC => basic::parse(cmd),
+        ids::BINARY_SENSOR => binary_sensor::parse(cmd),
+        ids::DEVICE_RESET_LOCALLY => device_reset::parse(cmd),
+        ids::NOTIFICATION => notification::parse_report(cmd),
+        ids::BATTERY => battery::parse(cmd),
+        ids::WAKE_UP => wake_up::parse(cmd),
+        ids::ASSOCIATION => association::parse(cmd),
+        ids::MULTI_CHANNEL_ASSOCIATION => multi_channel_association::parse(cmd),
+        _ => Ok(None),
+    }
 }
