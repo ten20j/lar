@@ -145,6 +145,25 @@ jobs:
           echo "mock-dyson did not report LISTENING for both devices" >&2
           cat "$RUNNER_TEMP/mock-dyson.log" >&2
           exit 1
+      # A fake Deco on the port and password in dev/ci-config/plugins/deco.yaml. The password comes
+      # from the environment, as it does for the real tool, never from the command line.
+      - name: Start mock-deco
+        env:
+          DECO_PASSWORD: ci-deco-password
+        run: |
+          cargo build --release -p mock-deco
+          target/release/mock-deco --port 18090 --password-env DECO_PASSWORD \
+            --state dev/ci-config/mock-deco.json \
+            > "$RUNNER_TEMP/mock-deco.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if grep -q '^LISTENING ' "$RUNNER_TEMP/mock-deco.log"; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "mock-deco did not report LISTENING" >&2
+          cat "$RUNNER_TEMP/mock-deco.log" >&2
+          exit 1
       - name: Size
         run: cargo xtask size | tee -a "$GITHUB_STEP_SUMMARY"
       # History is on by default, so these runs record into history.db. Each measurement gets a

@@ -1,0 +1,13 @@
+# The Deco mesh, for who-is-home (Phase 4). Lar logs in to the main unit over plain HTTP with
+# the owner password (the one the Deco app signs in with), kept in secrets.yaml.
+# Run `lar presence --clients` to see every device and its MAC address, then list each
+# person with their phones below. A phone with a private Wi-Fi address shows a different MAC
+# per network, so use the address the Deco shows.
+host: 192.168.68.1
+password: !secret deco_password
+people: []
+#  - name: Jim
+#    macs: ["aa:bb:cc:dd:ee:01"]
+#  - name: Halmi
+#    macs: ["aa:bb:cc:dd:ee:02"]
+#    adult: false

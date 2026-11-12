@@ -1,0 +1,9 @@
+# Fake credentials for CI, pointed at `mock-deco` (started by the footprint job from
+# dev/ci-config/mock-deco.json, with the environment variable DECO_PASSWORD set to the password below).
+host: "http://127.0.0.1:18090"
+password: ci-deco-password
+people:
+  - name: Jim
+    macs: ["aa:bb:cc:dd:ee:01"]
+  - name: Stacy
+    macs: ["aa:bb:cc:dd:ee:02"]

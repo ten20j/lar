@@ -109,6 +109,8 @@ fn point_devices(text: &str, mocks: &[(&str, u16)]) -> String {
 fn live_copy() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     copy_dir(&repo("dev/live-config"), dir.path());
+    // The Deco plugin would try to log in to the real Deco (192.168.68.1); deco_e2e covers it.
+    std::fs::remove_file(dir.path().join("plugins/deco.yaml")).unwrap();
     dir
 }
 

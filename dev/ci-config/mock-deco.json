@@ -1,0 +1,13 @@
+{
+  "units": [
+    {"mac": "AA-AA-AA-AA-AA-01", "nickname": "living_room", "ip": "192.168.68.1", "main": true, "model": "X55"},
+    {"mac": "AA-AA-AA-AA-AA-02", "nickname": "bedroom", "ip": "192.168.68.2", "main": false, "model": "X55"}
+  ],
+  "clients": {
+    "default": [
+      {"mac": "AA-BB-CC-DD-EE-01", "name": "Jim phone", "ip": "192.168.68.20", "online": true, "connection_type": "band5", "interface": "main"},
+      {"mac": "AA-BB-CC-DD-EE-02", "name": "Stacy phone", "ip": "192.168.68.21", "online": true, "connection_type": "band2_4", "interface": "main"},
+      {"mac": "AA-BB-CC-DD-EE-03", "name": "TV", "ip": "192.168.68.22", "online": true, "connection_type": "wired", "interface": "main"}
+    ]
+  }
+}
