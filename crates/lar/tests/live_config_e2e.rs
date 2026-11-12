@@ -111,6 +111,8 @@ fn live_copy() -> tempfile::TempDir {
     copy_dir(&repo("dev/live-config"), dir.path());
     // The Deco plugin would try to log in to the real Deco (192.168.68.1); deco_e2e covers it.
     std::fs::remove_file(dir.path().join("plugins/deco.yaml")).unwrap();
+    // Nor may the Z-Wave plugin open the stick's real port (zwave_e2e covers it).
+    std::fs::remove_file(dir.path().join("plugins/zwave.yaml")).unwrap();
     dir
 }
 
@@ -251,10 +253,22 @@ fn live_run_dishwasher_matches_dev_config() {
 #[test]
 fn live_config_passes_lar_check() {
     let dir = live_copy();
+    // `lar check` only reads the config, so it can cover plugins/zwave.yaml too.
+    std::fs::copy(
+        repo("dev/live-config/plugins/zwave.yaml"),
+        dir.path().join("plugins/zwave.yaml"),
+    )
+    .unwrap();
     // The real client secret is 64 hex characters.
     write(
         &dir.path().join("secrets.yaml"),
-        &fake_secrets("check-client", "ab", "lar-check-topic"),
+        &format!(
+            "{}zwave_s2_access_control: {}\nzwave_s2_authenticated: {}\nzwave_s2_unauthenticated: {}\n",
+            fake_secrets("check-client", "ab", "lar-check-topic"),
+            "a1".repeat(16),
+            "b2".repeat(16),
+            "c3".repeat(16),
+        ),
     );
     let (code, stdout, stderr) = lar_cli(dir.path(), &["check"]);
     assert_eq!(code, Some(0), "lar check: {stdout}{stderr}");

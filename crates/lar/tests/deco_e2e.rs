@@ -250,6 +250,7 @@ fn config_for(mock: &MockDeco, password: &str, port: u16) -> tempfile::TempDir {
         "plugins/dyson.yaml",
         "plugins/home_connect.yaml",
         "plugins/ntfy.yaml",
+        "plugins/zwave.yaml",
     ] {
         std::fs::remove_file(d.join(rel)).unwrap();
     }

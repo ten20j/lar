@@ -1,0 +1,24 @@
+id: zwave_quiet_alert
+alias: Z-Wave sensor quiet
+description: >-
+  Push a message when a Z-Wave sensor has been unavailable for 30 minutes (Phase 5, D73). The
+  plugin makes a sensor unavailable after 25 hours of silence, or every sensor when the stick is
+  gone. The entity list names the sensors in plugins/zwave.yaml: change it with that file.
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.kitchen_sink_leak
+      - binary_sensor.kitchen_sink_freeze
+    to: unavailable
+    for: "00:30:00"
+actions:
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: "Z-Wave sensor quiet"
+      message: >-
+        {{ trigger.entity_id }} has been unavailable for 30 minutes. Check the sensor's battery,
+        or the stick.
+      priority: 4
+      tags: [warning]
+mode: queued

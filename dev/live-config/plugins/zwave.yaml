@@ -1,0 +1,21 @@
+# The Ring sensors, through the Z-Wave USB stick (Phase 5, Project Z). Lar talks to the stick
+# itself; no Z-Wave JS runs. See docs/zwave.md.
+#
+# The three keys are made by `zwave-cli keys --secrets <secrets.yaml>`, which writes them into
+# secrets.yaml. Back secrets.yaml up together with the stick's NVM backup: without the keys,
+# every sensor has to be paired again.
+#
+# Only one program can own the stick. To pair or remove a sensor, move this file out of
+# plugins/, restart the service, run `zwave-cli`, and move the file back (D74).
+port: /dev/cu.usbserial-5A490391011
+keys:
+  s2_access_control: !secret zwave_s2_access_control
+  s2_authenticated: !secret zwave_s2_authenticated
+  s2_unauthenticated: !secret zwave_s2_unauthenticated
+quiet_after_hours: 25
+outage_secs: 120
+# Filled in when the sensors are paired. `id` is the node id the stick gave the sensor
+# (`zwave-cli info` lists them), `security` is the class `zwave-cli include` printed.
+nodes: []
+#  - {id: 9, name: Front door, kind: contact, security: s2_authenticated}
+#  - {id: 14, name: Kitchen sink, kind: leak, security: s2_authenticated, quiet_after_hours: 49}
