@@ -7,8 +7,8 @@ description: >-
 triggers:
   - trigger: state
     entity_id:
-      - binary_sensor.kitchen_sink_leak
-      - binary_sensor.kitchen_sink_freeze
+      - binary_sensor.garage_side_door
+      - binary_sensor.garage_front_door
     to: unavailable
     for: "00:30:00"
 actions:

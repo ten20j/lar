@@ -1,0 +1,39 @@
+# zwave-cli watch capture, home DEADBEEF
+# Real frames from two Ring Contact Sensors (2nd Gen), L1, 2026-11-12: node 10 (first frames after
+# a restart: an undecryptable frame, then the resync), and node 11 (the System 0x09/0x04 report).
+2026-11-13T02:17:11.522585Z frame node=10 cc=security_2 rssi=-90 wire=9f03d8000d89182e46e8d0bcde5cab823131dc94ff1a0bcd09a3
+2026-11-13T02:17:11.557478Z event node  10 undecryptable (no SPAN with this node)
+2026-11-13T02:17:11.567273Z frame node=10 cc=supervision key=s2_authenticated rssi=-90 wire=9f03d9011241181dcc6c90e62c80864706bfa8e29fc5096947c14300edabb1a58867c7f3ffed18c301882b26 plain=6c01010a7105000000ff07000102
+2026-11-13T02:17:11.590748Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=02
+2026-11-13T02:17:11.867973Z frame node=10 cc=supervision key=s2_authenticated rssi=-93 wire=9f03da005215e60a1318d62adafc11358d0f8d8ea1d992ebd4 plain=6c0102097105000000ff070200
+2026-11-13T02:17:11.892563Z event node  10 s2_authenticated intrusion (notification 0x07 event 0x02) params=
+2026-11-13T02:17:11.972247Z frame node=10 cc=supervision key=s2_authenticated rssi=-96 wire=9f03db009f184281fe2c3bb07011a8a4349dd5580443ffe18fd2 plain=6c01030a7105000000ff07000102
+2026-11-13T02:17:11.99753Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=02
+2026-11-13T02:17:12.633198Z frame node=10 cc=supervision key=s2_authenticated rssi=-94 wire=9f03dc00ac3927823d99c275fd7dd21ca61118efbbade3a070bb plain=6c01040a7105000000ff07000103
+2026-11-13T02:17:12.657979Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=03
+2026-11-13T02:17:15.697013Z frame node=10 cc=supervision key=s2_authenticated rssi=-96 wire=9f03dd00366fa6b470fd37c2ab5e56ae2cfd5f37f857004a5b plain=6c0105097105000000ff070300
+2026-11-13T02:17:15.722402Z event node  10 s2_authenticated tamper (notification 0x07 event 0x03) params=
+2026-11-13T02:17:15.734821Z frame node=10 cc=supervision key=s2_authenticated rssi=-96 wire=9f03de009e2deade50b085394fb4b8e9ec8e plain=6c0106028407
+2026-11-13T02:17:15.760522Z event node  10 s2_authenticated wake_up
+2026-11-13T02:17:15.959599Z frame node=10 cc=supervision key=s2_authenticated rssi=-94 wire=9f03df00599823a2fc8a9bbd190541a1192445a01b4331c69b plain=6c0107097105000000ff070200
+2026-11-13T02:17:15.985507Z event node  10 s2_authenticated intrusion (notification 0x07 event 0x02) params=
+2026-11-13T02:17:19.038053Z frame node=10 cc=supervision key=s2_authenticated rssi=-91 wire=9f03e0006df977ef58667989f455ae5d1fb3e9ebe51e096a5066 plain=6c01080a7105000000ff07000102
+2026-11-13T02:17:19.062309Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=02
+2026-11-13T02:17:20.570423Z frame node=10 cc=supervision key=s2_authenticated rssi=-94 wire=9f03e10007a06fd2037c379b317e058e74ae462b70a2d53ebc plain=6c0109097105000000ff070200
+2026-11-13T02:17:20.59398Z event node  10 s2_authenticated intrusion (notification 0x07 event 0x02) params=
+2026-11-13T02:17:20.684863Z frame node=10 cc=supervision key=s2_authenticated rssi=-97 wire=9f03e200aa595c9bb880b0606af81de9747099ba223c56b50e94 plain=6c010a0a7105000000ff07000102
+2026-11-13T02:17:20.710144Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=02
+2026-11-13T02:17:21.062586Z frame node=10 cc=supervision key=s2_authenticated rssi=-96 wire=9f03e300bdcaca67c9d36f04bc11f60a646fa56cfd6e6a0d32e4 plain=6c010b0a7105000000ff07000103
+2026-11-13T02:17:21.085912Z event node  10 s2_authenticated idle (notification 0x07 event 0x00) params=03
+2026-11-13T03:06:31.990663Z frame node=11 cc=security_2 rssi=-87 wire=9f030b00f1d5df6b9628dd41968c48ed6c7203dbf12b6e055980
+2026-11-13T03:06:32.023629Z event node  11 undecryptable (no SPAN with this node)
+2026-11-13T03:06:32.028446Z frame node=11 cc=supervision key=s2_authenticated rssi=-88 wire=9f030c011241254ce64e6c8e327911e5ab874c49a863c076b214ef651443d8f623de19d3d998174047da56e2 plain=6c01010a7105000000ff07000103
+2026-11-13T03:06:32.050342Z event node  11 s2_authenticated idle (notification 0x07 event 0x00) params=03
+2026-11-13T03:06:32.061042Z frame node=11 cc=supervision key=s2_authenticated rssi=-88 wire=9f030d006536c3fcf3ef6be9ede14bc4a1df5b4a411470752ecc plain=6c01020a7105000000ff07000102
+2026-11-13T03:06:32.08258Z event node  11 s2_authenticated idle (notification 0x07 event 0x00) params=02
+2026-11-13T03:06:32.093987Z frame node=11 cc=supervision key=s2_authenticated rssi=-88 wire=9f030e002a3044c5d12ba18da0b8919a5322dc207020efb8a787 plain=6c01030a7105000000ff090401ad
+2026-11-13T03:06:32.117538Z event node  11 s2_authenticated notification 0x09 event 0x04 params=ad
+2026-11-13T03:06:32.126479Z frame node=11 cc=supervision key=s2_authenticated rssi=-89 wire=9f030f0001b92058490dbdf5c862ebe042b1 plain=6c0104028407
+2026-11-13T03:06:32.150601Z event node  11 s2_authenticated wake_up
+2026-11-13T03:06:33.939612Z frame node=11 cc=supervision key=s2_authenticated rssi=-87 wire=9f031000df1c99227984d35b197db206d3b06296a1af631751 plain=6c0105097105000000ff070200
+2026-11-13T03:06:33.962263Z event node  11 s2_authenticated intrusion (notification 0x07 event 0x02) params=
