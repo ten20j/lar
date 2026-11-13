@@ -87,6 +87,17 @@ fn configure(tio: &mut Termios) -> Result<(), Errno> {
     Ok(())
 }
 
+/// `TIOCEXCL` is a property of the tty, not of this descriptor: it lasts until the tty's last
+/// close. If another program keeps the tty open (a pty's other side, a monitoring tool), the
+/// next `open` would get `EBUSY` after Lar has let go. So the flag is cleared when the port is
+/// dropped. Found on Linux CI (2026-11-13): a restarted `lar` could not reopen the mock stick.
+impl Drop for SerialPort {
+    fn drop(&mut self) {
+        // Nothing to do if it fails: the descriptor is about to close anyway.
+        let _ = rustix::termios::ioctl_tiocnxcl(self.fd.get_ref());
+    }
+}
+
 impl AsyncRead for SerialPort {
     fn poll_read(
         self: Pin<&mut Self>,

@@ -161,3 +161,22 @@ async fn hang_up_ends_the_stream() {
         .unwrap_or(0);
     assert_eq!(n, 0);
 }
+
+/// Another program holding the tty open (here: a second plain descriptor on the pty's follower
+/// side, like the mock stick's) must not keep the port "busy" after Lar drops it: `TIOCEXCL`
+/// outlives the descriptor that set it until the tty's last close (Linux CI, 2026-11-13).
+#[tokio::test]
+async fn reopen_while_another_program_holds_the_tty() {
+    let (_master, path) = pty();
+    let other = rustix::fs::open(
+        &path,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK,
+        rustix::fs::Mode::empty(),
+    )
+    .unwrap();
+    let first = SerialPort::open(&path).unwrap();
+    drop(first);
+    let again = SerialPort::open(&path);
+    assert!(again.is_ok(), "{:?}", again.err());
+    drop(other);
+}
