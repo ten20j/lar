@@ -373,7 +373,6 @@ mod tests {
 
     // Needs a Clip, and every way to make one is card AU's.
     #[tokio::test]
-    #[ignore = "until card AU"]
     async fn play_reports_started_and_failed_targets() {
         let fake = FakeSpeakers::new();
         fake.fail_play("Master", AirPlayError::Busy);
