@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>key00</key>
+<integer>0</integer>
+<key>key01</key>
+<integer>1000</integer>
+<key>key02</key>
+<integer>2000</integer>
+<key>key03</key>
+<integer>3000</integer>
+<key>key04</key>
+<integer>4000</integer>
+<key>key05</key>
+<integer>5000</integer>
+<key>key06</key>
+<integer>6000</integer>
+<key>key07</key>
+<integer>7000</integer>
+<key>key08</key>
+<integer>8000</integer>
+<key>key09</key>
+<integer>9000</integer>
+<key>key10</key>
+<integer>10000</integer>
+<key>key11</key>
+<integer>11000</integer>
+<key>key12</key>
+<integer>12000</integer>
+<key>key13</key>
+<integer>13000</integer>
+<key>key14</key>
+<integer>14000</integer>
+<key>key15</key>
+<integer>15000</integer>
+<key>key16</key>
+<integer>16000</integer>
+<key>key17</key>
+<integer>17000</integer>
+<key>key18</key>
+<integer>18000</integer>
+<key>key19</key>
+<integer>19000</integer>
+</dict>
+</plist>
