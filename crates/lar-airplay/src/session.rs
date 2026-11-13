@@ -113,7 +113,9 @@ pub struct Session {
     info: plist::Value,
     audio: UdpSocket,
     control: UdpSocket,
-    timing: UdpSocket,
+    /// Answers the speaker's NTP timing requests from before the first SETUP: the speaker syncs its
+    /// clock before it answers the second SETUP (found on a real HomePod, 2026-11-13).
+    timing_task: Aborter,
     /// `initialVolume` from the plain GET /info, in dB (D87).
     initial_volume: Option<f32>,
     stream_key: Key32,
@@ -316,6 +318,10 @@ impl Session {
         let control = UdpSocket::bind((local_ip, 0)).await.map_err(io_err)?;
         let audio = UdpSocket::bind((local_ip, 0)).await.map_err(io_err)?;
         let timing_port = timing.local_addr().map_err(io_err)?.port();
+        // pyatv starts its TimingServer here, before any SETUP.
+        let timing_task = Aborter(vec![
+            tokio::spawn(timing_responder(Arc::new(timing))).abort_handle(),
+        ]);
         let control_port = control.local_addr().map_err(io_err)?.port();
         let uri = conn.uri();
 
@@ -405,7 +411,7 @@ impl Session {
                 info,
                 audio,
                 control,
-                timing,
+                timing_task,
                 initial_volume,
                 stream_key: Key32::from_bytes(shk),
                 event_task: Some(event_task),
@@ -434,7 +440,7 @@ impl Session {
             info: _,
             audio,
             control,
-            timing,
+            timing_task,
             initial_volume,
             stream_key,
             event_task,
@@ -452,9 +458,8 @@ impl Session {
         // guard moves in here too.
         let (jobs, job_rx) = mpsc::channel::<Job>(32);
         let actor = tokio::spawn(connection_actor(conn, job_rx));
-        let timing_sock = Arc::new(timing);
-        let timing_task = tokio::spawn(timing_responder(timing_sock));
-        let _guard = Aborter(vec![actor.abort_handle(), timing_task.abort_handle()]);
+        let _guard = Aborter(vec![actor.abort_handle()]);
+        let _timing_guard = timing_task;
         let _event_guard = event_task;
 
         // The first packet's sequence number is random, as in pyatv's StreamContext.reset.
