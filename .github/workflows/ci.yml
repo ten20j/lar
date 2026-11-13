@@ -181,6 +181,27 @@ jobs:
           echo "mock-zwave did not report PTY" >&2
           cat "$RUNNER_TEMP/mock-zwave.log" >&2
           exit 1
+      # A fake HomePod on the port in dev/ci-config/plugins/airplay.yaml. That file addresses it by
+      # `host:` and turns discovery off, so nothing is multicast. mock-airplay stops when its stdin
+      # closes, and a workflow step has no stdin worth the name, so a named pipe that a long
+      # `sleep` holds open stands in for it.
+      - name: Start mock-airplay
+        run: |
+          cargo build --release -p mock-airplay
+          mkfifo "$RUNNER_TEMP/mock-airplay.stdin"
+          sleep 86400 > "$RUNNER_TEMP/mock-airplay.stdin" &
+          target/release/mock-airplay --name Kitchen --port 18700 \
+            < "$RUNNER_TEMP/mock-airplay.stdin" \
+            > "$RUNNER_TEMP/mock-airplay.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            if grep -q '^LISTENING ' "$RUNNER_TEMP/mock-airplay.log"; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "mock-airplay did not report LISTENING" >&2
+          cat "$RUNNER_TEMP/mock-airplay.log" >&2
+          exit 1
       - name: Size
         run: cargo xtask size | tee -a "$GITHUB_STEP_SUMMARY"
       # History is on by default, so these runs record into history.db. Each measurement gets a

@@ -1,0 +1,12 @@
+alias: HomePod siren stop
+description: >-
+  Silence the HomePods that homepod_siren plays on, and put each one back to the volume it had
+  before (Phase 6, D87, D88). It is safe to call when nothing is playing.
+sequence:
+  - action: media_player.media_stop
+    target:
+      entity_id:
+        - media_player.kitchen
+        - media_player.living_room
+        - media_player.master
+        - media_player.master_bath

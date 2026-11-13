@@ -1,0 +1,19 @@
+alias: HomePod siren
+description: >-
+  Play the intruder clip, looping, on the HomePods at full volume for at most 30 minutes
+  (Phase 6, D92). Nothing triggers this script: the alarm of Phase 9 will call it. Stop it with
+  script.homepod_siren_stop. The WAV is not in git: see media/README.md. To drill at a lower
+  volume, call media_player.play_media directly with a `volume` below 1.0.
+sequence:
+  - action: media_player.play_media
+    target:
+      entity_id:
+        - media_player.kitchen
+        - media_player.living_room
+        - media_player.master
+        - media_player.master_bath
+    data:
+      media_content_id: intruder.wav
+      volume: 1.0
+      repeat: forever
+      max_duration: 1800

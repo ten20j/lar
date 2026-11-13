@@ -1,0 +1,6 @@
+# One fake HomePod for CI, `mock-airplay --name Kitchen --port 18700` (started by the footprint
+# job). It is addressed by `host:`, and discovery is off, so no multicast leaves the runner.
+speakers:
+  - name: Kitchen
+    host: 127.0.0.1:18700
+rediscover_mins: 0
