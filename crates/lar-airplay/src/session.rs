@@ -578,9 +578,7 @@ impl Session {
         let can_talk = !matches!(outcome, Err(AirPlayError::Closed | AirPlayError::Io(_)));
         let finished = tokio::time::timeout(STOP_TIMEOUT, async {
             if can_talk {
-                if let (true, Some(db)) = (volume_changed, initial_volume) {
-                    let _ = call(&jobs, volume_request(&uri, db)).await;
-                }
+                // D88: FLUSH first, so buffered audio stops before the volume changes.
                 let flush = rtsp("FLUSH", &uri)
                     .with_header("Range", "npt=0-")
                     .with_header("Session", &session_header)
@@ -593,6 +591,9 @@ impl Session {
                         ),
                     );
                 let _ = call(&jobs, flush).await;
+                if let (true, Some(db)) = (volume_changed, initial_volume) {
+                    let _ = call(&jobs, volume_request(&uri, db)).await;
+                }
                 // support/rtsp.py, teardown: the Session header, no body.
                 let _ = call(
                     &jobs,

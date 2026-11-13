@@ -212,7 +212,7 @@ async fn stop_flushes_restores_and_tears_down_quickly() {
     assert!(
         matches!(
             tail.as_slice(),
-            [MockEvent::Volume(v), MockEvent::Flush { .. }, MockEvent::Teardown] if *v == INITIAL_DB
+            [MockEvent::Flush { .. }, MockEvent::Volume(v), MockEvent::Teardown] if *v == INITIAL_DB
         ),
         "{tail:?}"
     );
