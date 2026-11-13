@@ -89,9 +89,9 @@ impl SpeakerInfo {
         self.has_feature(FEATURE_SYSTEM_PAIRING) || self.has_feature(FEATURE_CORE_UTILS_PAIRING)
     }
 
-    /// Flags 0x8 or 0x200 (D80; pyatv `get_pairing_requirement` treats the PIN bit as mandatory pairing).
+    /// Flags 0x8, 0x200 or 0x0800_0000 (D80; pyatv `get_pairing_requirement` treats the PIN and legacy-pairing bits as mandatory pairing).
     pub fn pin_required(&self) -> bool {
-        self.flags & (0x8 | 0x200) != 0
+        self.flags & (0x8 | 0x200 | 0x0800_0000) != 0
     }
 
     /// Flags 0x80, or pw=true (pyatv `is_password_required`).
