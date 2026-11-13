@@ -1,0 +1,16 @@
+[package]
+name = "lar-hap"
+description = "HomeKit Accessory Protocol pieces for Lar: TLV8, SRP-6a, HKDF, ChaCha20-Poly1305 framing and transient pairing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crypto-bigint.workspace = true
+ring.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

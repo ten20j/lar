@@ -1,0 +1,27 @@
+[package]
+name = "airplay-cli"
+description = "Command-line tool for Lar's AirPlay sender: discover, info, test, tone and play"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "airplay-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+lar-airplay.workspace = true
+lar-hap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+mock-airplay.workspace = true
+
+[lints]
+workspace = true

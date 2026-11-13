@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/*",
+    "plugins/airplay",
     "plugins/deco",
     "plugins/dyson",
     "plugins/ntfy",
@@ -9,6 +10,8 @@ members = [
     "plugins/lg_thinq",
     "plugins/pushover",
     "plugins/zwave",
+    "tools/airplay-cli",
+    "tools/mock-airplay",
     "tools/mock-ntfy",
     "tools/mock-cloud",
     "tools/mock-deco",
@@ -39,6 +42,9 @@ lar-history = { path = "crates/lar-history", default-features = false }
 lar-api = { path = "crates/lar-api" }
 lar-platform = { path = "crates/lar-platform" }
 lar-mqtt = { path = "crates/lar-mqtt" }
+lar-hap = { path = "crates/lar-hap" }
+lar-airplay = { path = "crates/lar-airplay" }
+lar-plugin-airplay = { path = "plugins/airplay" }
 lar-plugin-deco = { path = "plugins/deco" }
 lar-plugin-dyson = { path = "plugins/dyson" }
 lar-plugin-ntfy = { path = "plugins/ntfy" }
@@ -47,6 +53,7 @@ lar-plugin-lg-thinq = { path = "plugins/lg_thinq" }
 lar-plugin-pushover = { path = "plugins/pushover" }
 lar-plugin-zwave = { path = "plugins/zwave" }
 lar-zwave = { path = "crates/lar-zwave" }
+mock-airplay = { path = "tools/mock-airplay" }
 mock-ntfy = { path = "tools/mock-ntfy" }
 mock-cloud = { path = "tools/mock-cloud" }
 mock-deco = { path = "tools/mock-deco" }
@@ -80,6 +87,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 mimalloc = "0.1.52"
 toml = "1.2.1"
 rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }
+crypto-bigint = { version = "0.7", default-features = false, features = ["alloc"] }
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 md-5 = "0.11"

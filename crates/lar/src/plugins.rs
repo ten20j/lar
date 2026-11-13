@@ -6,6 +6,8 @@ use lar_plugin_api::Integration;
 #[allow(dead_code)] // card W2 (the hub's plugin list) uses it
 pub fn compiled_in() -> &'static [&'static str] {
     &[
+        #[cfg(feature = "airplay")]
+        "airplay",
         #[cfg(feature = "deco")]
         "deco",
         #[cfg(feature = "dyson")]
@@ -26,6 +28,8 @@ pub fn compiled_in() -> &'static [&'static str] {
 /// A fresh, unconfigured plugin for a config file stem, if one is compiled in.
 pub fn new_plugin(domain: &str) -> Option<Box<dyn Integration>> {
     match domain {
+        #[cfg(feature = "airplay")]
+        "airplay" => Some(Box::new(lar_plugin_airplay::Airplay::default())),
         #[cfg(feature = "deco")]
         "deco" => Some(Box::new(lar_plugin_deco::Deco::default())),
         #[cfg(feature = "dyson")]
@@ -52,6 +56,12 @@ mod tests {
     #[test]
     fn zwave_is_compiled_in() {
         assert!(compiled_in().contains(&"zwave"));
+    }
+
+    #[cfg(feature = "airplay")]
+    #[test]
+    fn airplay_is_compiled_in() {
+        assert!(compiled_in().contains(&"airplay"));
     }
 
     #[test]

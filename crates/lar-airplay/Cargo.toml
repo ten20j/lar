@@ -1,0 +1,25 @@
+[package]
+name = "lar-airplay"
+description = "A native AirPlay 2 audio sender for Lar: discovery, transient pairing, RTSP and encrypted RTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+lar-hap.workspace = true
+ring.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+# mock-airplay depends on lar-airplay: allowed for integration tests (tests/*.rs); see tests/cycle.rs.
+mock-airplay.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true
