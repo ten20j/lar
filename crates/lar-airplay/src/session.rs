@@ -508,6 +508,7 @@ impl Session {
                         let batch = streamer.due(start.elapsed());
                         for packet in &batch {
                             // UDP is best effort: a lost packet is the speaker's to ask for again.
+                            crate::conn::tap_udp("audio", packet.len());
                             if let Err(e) = audio.send_to(packet, data_addr).await {
                                 tracing::trace!(error = %e, "audio send failed");
                             }
@@ -522,12 +523,14 @@ impl Session {
                         }
                     }
                     _ = sync_tick.tick() => {
+                        crate::conn::tap_udp("sync", 20);
                         if let Err(e) = control.send_to(&streamer.sync(), control_addr).await {
                             tracing::trace!(error = %e, "sync send failed");
                         }
                     }
                     got = control.recv_from(&mut buf) => {
                         if let Ok((n, from)) = got {
+                            crate::conn::tap_udp("retransmit", n);
                             for reply in streamer.on_control(&buf[..n]) {
                                 let _ = control.send_to(&reply, from).await;
                             }
@@ -624,6 +627,7 @@ async fn timing_responder(sock: Arc<UdpSocket>) {
         let Ok((n, from)) = sock.recv_from(&mut buf).await else {
             return;
         };
+        crate::conn::tap_udp("timing", n);
         if let Some(reply) = timing_reply(&buf[..n], NtpTime::from_unix(now_unix())) {
             let _ = sock.send_to(&reply, from).await;
         }

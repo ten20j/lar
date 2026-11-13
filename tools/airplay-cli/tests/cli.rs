@@ -233,7 +233,6 @@ async fn ctrl_c_ends_a_play_forever_cleanly() {
 
 /// Needs the `lar_airplay::tap` trace events of the contract change request in the card report.
 #[tokio::test]
-#[ignore = "needs the lar_airplay::tap events (contract change request from card CL)"]
 async fn capture_records_every_method_and_hides_the_key() {
     let m = mock("Mock", vec![]).await;
     let file = std::env::temp_dir().join(format!("airplay-cli-capture-{}.txt", std::process::id()));

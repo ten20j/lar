@@ -31,6 +31,19 @@ use crate::consts::{
 use crate::rtsp::{Request, Response, RtspError, parse_request, parse_response};
 use crate::{AirPlayError, Random, plist};
 
+/// Reports one whole RTSP message, as plain bytes, to the `lar_airplay::tap` trace target (`airplay-cli --capture`).
+pub(crate) fn tap_rtsp(dir: &'static str, wire: &[u8]) {
+    if tracing::event_enabled!(target: "lar_airplay::tap", tracing::Level::TRACE) {
+        let hex: String = wire.iter().map(|b| format!("{b:02x}")).collect();
+        tracing::trace!(target: "lar_airplay::tap", dir, wire = %hex);
+    }
+}
+
+/// Reports one UDP packet (`audio`, `sync`, `timing` or `retransmit`) to the `lar_airplay::tap` target.
+pub(crate) fn tap_udp(kind: &'static str, len: usize) {
+    tracing::trace!(target: "lar_airplay::tap", kind, len);
+}
+
 /// Bytes read from the socket per call.
 const READ_CHUNK: usize = 4096;
 /// Content type of the pair-setup bodies (hap_transient.py).
@@ -279,7 +292,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<S> {
         let method = req.method.clone();
         let wait = self.timing.response;
         let work = async {
-            self.send(&req.encode()).await?;
+            let wire = req.encode();
+            tap_rtsp("send", &wire);
+            self.send(&wire).await?;
             self.wait_response(cseq).await
         };
         match tokio::time::timeout(wait, work).await {
@@ -349,6 +364,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<S> {
                     Incoming::Response(r) => {
                         let theirs = r.header("CSeq").and_then(|v| v.trim().parse::<u32>().ok());
                         if cseq.is_none() || theirs.is_none() || theirs == cseq {
+                            tap_rtsp("recv", &r.encode());
                             return Ok(r);
                         }
                         tracing::debug!(status = r.status, "ignoring a response with another CSeq");
