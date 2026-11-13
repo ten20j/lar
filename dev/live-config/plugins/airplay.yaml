@@ -1,0 +1,14 @@
+# The four HomePods (Phase 6, Project A). The names are the AirPlay names that
+# `airplay-cli discover` shows. Lar finds the addresses by itself with a one-shot mDNS query at
+# start-up and every `rediscover_mins`. If discovery ever fails under the launchd service, give a
+# speaker `host: 192.168.68.79` (or `host: name:port`) to skip discovery for it.
+# Addresses on 2026-11-12: Kitchen .79, Living Room .68, Master .87, Master Bath .83.
+speakers:
+  - name: Kitchen
+  - name: Living Room
+  - name: Master
+  - name: Master Bath
+media_dir: media          # relative to this config directory; WAV files only (media/README.md)
+default_volume: 0.5
+max_duration_mins: 30
+rediscover_mins: 10

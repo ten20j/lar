@@ -1,0 +1,31 @@
+id: airplay_self_test
+alias: AirPlay self-test
+description: >-
+  Every night at 03:30, check that Lar can still pair with each HomePod (Phase 6, D89). The light
+  test makes no sound and doesn't interrupt anything that is playing. It pushes an ntfy message
+  at priority 4 when a speaker fails, or when the test itself fails to run. An Apple update
+  that breaks AirPlay shows up here before a real alarm needs it.
+triggers:
+  - trigger: time
+    at: "03:30:00"
+actions:
+  - action: airplay.self_test
+    continue_on_error: true
+    response_variable: st
+  - if:
+      - condition: template
+        value_template: "{{ st is not defined or (st.failed | length) > 0 }}"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "AirPlay self-test failed"
+          message: >-
+            {% if st is defined -%}
+            {% for name, why in st.failed | items %}{{ name }}: {{ why }}. {% endfor %}
+            {%- else -%}
+            The self-test could not run at all. Check the airplay plugin in lar status.
+            {%- endif %}
+          priority: 4
+          tags: [warning]
+mode: single

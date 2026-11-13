@@ -293,3 +293,28 @@ The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator a
 **Linux:** x86_64 from CI run 43366865470 (2026-11-13): binary 9,157,128 B (+4.5 %), idle RSS p50 11,087,872 B (+3.1 %); both are now the baselines.
 
 **Not measured yet:** the idle run with the real stick and the 7 real sensors (wave 6 step 6).
+
+## Phase 6: AirPlay to the HomePods (Project A)
+
+*Measured 2026-11-13 06:50-07:20 UTC (2026-11-12 evening PST) on the same Mac mini, `release` profile, default features (now with `airplay`). **The machine was not quiet**: other Phase 6 agents were building and testing (load average about 2.5), and `xtask` waited on the shared `/tmp/lar-measure.lock`. The workload is smaller than Phase 5's: a scratch config with no other plugins and one `mock-airplay` speaker addressed by `host:` (discovery off), on port 18124. A second idle run dropped `plugins/airplay.yaml` (same binary) to show the plugin's own cost. So the RSS numbers do not compare with Phase 5's full workload. Raw results: [`results/phase6/`](results/phase6/).*
+
+| Metric | Phase 6 | Phase 5 | §3 target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **7.07 MB** (7,071,888 B) | 6.74 MB | ≤ 15 MB | Under the ceiling; **+332,944 B (+4.94 %): over the 3 % ratchet and over D82's 200 KB target** |
+| Idle RSS p50 / max / last (10 min), with `airplay` | 9.81 / 12.68 / 9.36 MB | n/a (different workload) | ≤ 20 MB | Under |
+| Idle RSS p50 / max / last, without `airplay` | 8.63 / 9.34 / 8.67 MB | | | Plugin adds about 1.2 MB of RSS p50 |
+| Physical footprint, with / without `airplay` | **3.90 / 3.46 MB** | | n/a | **+0.44 MB**, inside §3's 3 MB for the AirPlay sender |
+| Idle CPU, with / without | 0.000 % / 0.002 % of one core | 0.017 % | < 0.5 % | Under |
+| Threads | 3 | 3 | n/a | No extra thread |
+| Startup to READY p50 / p95 (20 runs) | 7 / 11 ms | 11 / 20 ms | < 1 s | Under |
+| Graceful shutdown | 17 ms | 24 ms | n/a | |
+
+**Size.** `cargo bloat --crates` (beside the size result) shows `lar_plugin_airplay` 98.5 KiB and `lar_airplay` 84.8 KiB of `.text`, together 183.3 KiB. `lar_hap`, `crypto_bigint` and the `ring` parts don't appear as crates of their own (inlined or under `[Unknown]`), so the crate list alone understates the cost. The whole binary grew 325 KiB against the Phase 5 baseline, about 125 KB more than D82's 200 KB target, so the target is missed. Card E stopped here, as its text says. **The `aarch64-apple-darwin` and Linux baselines in `budgets.toml` are NOT raised;** the ratchet will fail the CI footprint job until Jim and the orchestrator decide: raise the baseline, or cut size (for example fewer `tracing` calls and format strings in `lar-airplay`, or a leaner plist codec).
+
+**Memory.** The physical footprint (what macOS charges the process) rises 0.44 MB with the plugin, well inside the 3 MB limit. The RSS p50 difference (1.2 MB) includes allocator pages kept after the start-up pairing, as in earlier phases. The RSS baseline is not changed: this run has a different workload from Phase 5's.
+
+**TODO for wave 6 (orchestrator, with the real speakers; not done by card E):**
+- Idle run with the real HomePods: `cargo xtask idle --duration 10m --config "<live config>"` on a scratch copy (port 18124, service stopped for the run), with the real discovery every 10 minutes. Add the result here and decide the RSS baseline.
+- Memory and CPU during a siren play (the 45 s clip is read into memory: about 8 MB while it plays) and the time to free it afterwards.
+- Linux baselines from the CI footprint job after the push (the job now also runs `mock-airplay`).
+- Decide the size baseline (above) and update `budgets.toml`.
