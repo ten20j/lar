@@ -2,8 +2,15 @@
 //!
 //! F0 wrote the command-line definitions; card CL writes what each subcommand does.
 
+mod capture;
+mod discover;
+mod info;
+mod play;
+mod target;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
@@ -12,7 +19,6 @@ use lar_airplay::Repeat;
 /// Find, inspect, test and play to AirPlay speakers.
 #[derive(Debug, Parser)]
 #[command(name = "airplay-cli", version, about)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct Cli {
     /// Write every RTSP request and response of the run to this file (card CL decides the format).
     #[arg(long, global = true, value_name = "FILE")]
@@ -39,7 +45,6 @@ enum Command {
 }
 
 #[derive(Debug, Args)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct DiscoverArgs {
     /// How long to listen for answers.
     #[arg(long, default_value = "3s", value_parser = parse_duration)]
@@ -50,14 +55,12 @@ struct DiscoverArgs {
 }
 
 #[derive(Debug, Args)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct InfoArgs {
     /// A discovered name (any case) or host[:port].
     speaker: String,
 }
 
 #[derive(Debug, Args)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct TestArgs {
     /// Discovered names (any case) or host[:port].
     #[arg(required = true)]
@@ -68,7 +71,6 @@ struct TestArgs {
 }
 
 #[derive(Debug, Args)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct ToneArgs {
     /// Discovered names (any case) or host[:port].
     #[arg(required = true)]
@@ -85,7 +87,6 @@ struct ToneArgs {
 }
 
 #[derive(Debug, Args)]
-#[allow(dead_code)] // the fields are read by the bodies of card CL
 struct PlayArgs {
     /// Discovered names (any case) or host[:port].
     #[arg(required = true)]
@@ -134,14 +135,15 @@ fn parse_repeat(text: &str) -> Result<Repeat, String> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
+    capture::init(cli.verbose, cli.capture.as_deref())?;
     match cli.command {
-        Command::Discover(_) => todo!("card CL"),
-        Command::Info(_) => todo!("card CL"),
-        Command::Test(_) => todo!("card CL"),
-        Command::Tone(_) => todo!("card CL"),
-        Command::Play(_) => todo!("card CL"),
+        Command::Discover(args) => discover::run(args).await,
+        Command::Info(args) => info::run(args).await,
+        Command::Test(args) => play::test(args).await,
+        Command::Tone(args) => play::tone(args).await,
+        Command::Play(args) => play::play(args).await,
     }
 }
 
