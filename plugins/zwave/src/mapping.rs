@@ -54,6 +54,20 @@ pub fn map_report(kind: Kind, report: &Report) -> Mapped {
             // Access Control: 0x16 "window/door is open", 0x17 "closed".
             (notification::ACCESS_CONTROL, 0x16) => switch(Role::Door, true),
             (notification::ACCESS_CONTROL, 0x17) => switch(Role::Door, false),
+            // Home Security as a door: the Ring Contact Sensor Gen 2 sends this, not Access
+            // Control (observed 2026-11-12). The Z-Wave Alliance notification list has
+            // Home Security 0x01 / 0x02 = intrusion (with / without location): door open.
+            // Closing is idle (0x00) whose first parameter is the intrusion event that ended.
+            // An idle with no parameter is ambiguous and stays "heard" (see the tamper arm).
+            // A leak sensor has no door, so these stay unmapped there.
+            (notification::HOME_SECURITY, 0x01 | 0x02) if kind == Kind::Contact => {
+                switch(Role::Door, true)
+            }
+            (notification::HOME_SECURITY, 0x00)
+                if kind == Kind::Contact && matches!(params.first(), Some(0x01 | 0x02)) =>
+            {
+                switch(Role::Door, false)
+            }
             // Home Security: 0x03 "tampering, product cover removed"; idle with parameter 0x03.
             (notification::HOME_SECURITY, 0x03) => switch(Role::Tamper, true),
             (notification::HOME_SECURITY, 0x00) if params.first() == Some(&0x03) => {

@@ -1,6 +1,6 @@
 //! Tests of D68's table (card PL).
 
-use lar_zwave::cc::{Report, notification};
+use lar_zwave::cc::{Report, notification, parse};
 
 use crate::mapping::{Mapped, Update, map_report};
 use crate::{Kind, Role};
@@ -36,6 +36,55 @@ fn tamper_needs_parameter_three_to_clear() {
     assert_eq!(r(0x00, &[0x03]), one(Role::Tamper, "off"));
     assert_eq!(r(0x00, &[0x04]), Mapped::Nothing);
     assert_eq!(r(0x00, &[]), Mapped::Nothing);
+}
+
+/// Parses plain notification bytes (as sent by the real sensor, inside Supervision).
+fn plain(bytes: &[u8]) -> Report {
+    parse(bytes).unwrap().unwrap()
+}
+
+const RING_OPEN: [u8; 9] = [0x71, 0x05, 0, 0, 0, 0xff, 0x07, 0x02, 0x00];
+const RING_CLOSED: [u8; 10] = [0x71, 0x05, 0, 0, 0, 0xff, 0x07, 0x00, 0x01, 0x02];
+
+#[test]
+fn ring_contact_sensor_gen2_home_security_door() {
+    // Ring Contact Sensor Gen 2, observed 2026-11-12.
+    assert_eq!(
+        map_report(Kind::Contact, &plain(&RING_OPEN)),
+        one(Role::Door, "on")
+    );
+    assert_eq!(
+        map_report(Kind::Contact, &plain(&RING_CLOSED)),
+        one(Role::Door, "off")
+    );
+}
+
+#[test]
+fn home_security_intrusion_with_location_opens_the_door() {
+    let r = note(notification::HOME_SECURITY, 0x01, &[]);
+    assert_eq!(map_report(Kind::Contact, &r), one(Role::Door, "on"));
+    let idle = note(notification::HOME_SECURITY, 0x00, &[0x01]);
+    assert_eq!(map_report(Kind::Contact, &idle), one(Role::Door, "off"));
+}
+
+#[test]
+fn tamper_idle_does_not_touch_the_door_and_bare_idle_does_nothing() {
+    let tamper_off = note(notification::HOME_SECURITY, 0x00, &[0x03]);
+    assert_eq!(
+        map_report(Kind::Contact, &tamper_off),
+        one(Role::Tamper, "off")
+    );
+    let bare = note(notification::HOME_SECURITY, 0x00, &[]);
+    assert_eq!(map_report(Kind::Contact, &bare), Mapped::Nothing);
+}
+
+#[test]
+fn a_leak_node_ignores_home_security_intrusion() {
+    assert_eq!(map_report(Kind::Leak, &plain(&RING_OPEN)), Mapped::Nothing);
+    assert_eq!(
+        map_report(Kind::Leak, &plain(&RING_CLOSED)),
+        Mapped::Nothing
+    );
 }
 
 #[test]

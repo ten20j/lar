@@ -193,6 +193,25 @@ async fn a_door_report_moves_the_door_entity() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_real_ring_sensor_notifications_move_the_door() {
+    let (rig, tx) = Rig::working().await;
+    let report = |bytes: &[u8]| Event::Report {
+        node: 9,
+        class: None,
+        report: lar_zwave::cc::parse(bytes).unwrap().unwrap(),
+    };
+    rig.send(&tx, report(&[0x71, 0x05, 0, 0, 0, 0xff, 0x07, 0x02, 0x00]))
+        .await;
+    assert_eq!(rig.state("binary_sensor.front_door"), "on");
+    rig.send(
+        &tx,
+        report(&[0x71, 0x05, 0, 0, 0, 0xff, 0x07, 0x00, 0x01, 0x02]),
+    )
+    .await;
+    assert_eq!(rig.state("binary_sensor.front_door"), "off");
+}
+
+#[tokio::test(start_paused = true)]
 async fn tamper_and_its_idle() {
     let (rig, tx) = Rig::working().await;
     rig.send(&tx, note(9, notification::HOME_SECURITY, 0x03, &[]))
