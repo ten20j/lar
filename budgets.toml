@@ -17,7 +17,8 @@ max_growth_pct = 3
 # Baselines per target, for the default features and the release profile.
 # 0 means not measured yet, and the ratchet skips it. Other profiles are not ratcheted.
 # aarch64-apple-darwin: binary from the Phase 5 run (bench/BASELINE.md, Phase 5 section), +4.13 % for the
-# Z-Wave driver and plugin, raised on Jim's go-ahead (2026-11-12); idle RSS still Phase 4's. Before that, binary from the Phase 4 card E run (bench/BASELINE.md, Phase 4 section),
+# Z-Wave driver and plugin, and idle RSS from that run's p50 with the zwave plugin (13.34 MB, +40 %; settled cost ~0.7 MB, physical
+# footprint +65 KB, see the Phase 5 section), both raised on Jim's go-ahead (2026-11-12). Before that, binary from the Phase 4 card E run (bench/BASELINE.md, Phase 4 section),
 # +4.6 % for the Deco plugin and its RSA/AES crates, and idle RSS from its quiet run (+59 %, physical
 # footprint flat; see the Phase 4 section), both raised as visible decisions; before that, the Phase 3 card E run (bench/BASELINE.md, Phase 3 section), same workload with
 # history recording; before that, Phase 2 card E run (Phase 2 section), same workload plus two
@@ -31,7 +32,7 @@ max_growth_pct = 3
 # not gated, and their idle memory is unmeasured (no Linux ARM host or Pi yet).
 [baseline."aarch64-apple-darwin"]
 binary_bytes = 6_738_944
-idle_rss_bytes = 9_551_872
+idle_rss_bytes = 13_336_576
 
 [baseline."aarch64-unknown-linux-gnu"]
 binary_bytes = 5_199_392
