@@ -6,7 +6,6 @@ use std::time::Duration;
 use mock_airplay::{MockConfig, MockReceiver};
 
 #[tokio::test]
-#[ignore = "until card MK"]
 async fn the_mock_starts_inside_an_airplay_test() {
     let mock = MockReceiver::start(MockConfig {
         name: "Test".into(),
