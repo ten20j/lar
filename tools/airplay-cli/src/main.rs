@@ -20,7 +20,7 @@ use lar_airplay::Repeat;
 #[derive(Debug, Parser)]
 #[command(name = "airplay-cli", version, about)]
 struct Cli {
-    /// Write every RTSP request and response of the run to this file (card CL decides the format).
+    /// Write every RTSP message and a line per UDP packet of the run to this file (keys never appear).
     #[arg(long, global = true, value_name = "FILE")]
     capture: Option<PathBuf>,
     /// Log more; repeat for more.
