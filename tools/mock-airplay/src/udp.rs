@@ -74,6 +74,7 @@ async fn on_timing(inner: &Inner, sock: &UdpSocket, packet: &[u8], from: SocketA
         return;
     };
     if parsed.reply {
+        lock(&inner.live).timing_answered = true;
         inner.record(MockEvent::TimingReply);
     } else {
         let _ = sock

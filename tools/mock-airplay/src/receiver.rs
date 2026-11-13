@@ -35,6 +35,10 @@ const FEATURES: i64 = 0x3C35_6BD0_4A7F_CA00;
 /// The same speaker's status flags (0x80404): no "pairing is required" bit (0x8 or 0x200).
 const STATUS_FLAGS: i64 = 0x0008_0404;
 
+/// How long the stream SETUP waits for the sender to answer a timing request. The first request
+/// goes out at once, so a working sender answers within milliseconds.
+const TIMING_WAIT: Duration = Duration::from_secs(3);
+
 /// A request for the event channel task: send one request and say what status came back.
 pub(crate) struct EventCmd {
     /// Where the answer's status goes.
@@ -386,6 +390,11 @@ impl Conn {
             return bad(req);
         };
         let result = if body.get("streams").is_some() {
+            // Like a real HomePod: the stream SETUP waits for the clock sync, and stays
+            // unanswered if the sender never answers a timing request.
+            if !self.wait_for_timing_answer().await {
+                return Out::silent();
+            }
             self.setup_stream(&body).await
         } else {
             self.setup_session(&body).await
@@ -393,6 +402,20 @@ impl Conn {
         match result {
             Ok(value) => plist_reply(req, &value),
             Err(_) => bad(req),
+        }
+    }
+
+    /// True once the sender has answered one of our timing requests; false after TIMING_WAIT.
+    async fn wait_for_timing_answer(&self) -> bool {
+        let deadline = tokio::time::Instant::now() + TIMING_WAIT;
+        loop {
+            if lock(&self.inner.live).timing_answered {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 
@@ -412,6 +435,7 @@ impl Conn {
             let mut live = lock(&self.inner.live);
             live.timing_sock = Some(timing.clone());
             live.sender_timing = Some(SocketAddr::new(self.peer.ip(), timing_port));
+            live.timing_answered = false;
         }
         self.tasks.push(
             self.inner

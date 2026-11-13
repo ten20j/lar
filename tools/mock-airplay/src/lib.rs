@@ -182,6 +182,9 @@ pub(crate) struct Live {
     pub(crate) timing_sock: Option<Arc<UdpSocket>>,
     /// The sender's timing port, from the first SETUP.
     pub(crate) sender_timing: Option<SocketAddr>,
+    /// The sender answered a timing request since the last first SETUP. A real HomePod does not
+    /// answer the second SETUP until it has (found on the Master HomePod, 2026-11-13).
+    pub(crate) timing_answered: bool,
     /// The mock's own control socket.
     pub(crate) control_sock: Option<Arc<UdpSocket>>,
     /// The sender's control port, from the second SETUP.

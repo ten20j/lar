@@ -205,6 +205,8 @@ async fn stream(mock: &MockReceiver, pair: bool) -> Stream {
         .await;
     assert_eq!(resp.status, 200);
     let event_port = port_of(&from_bplist(&resp.body).unwrap(), "eventPort");
+    // Like a real HomePod, the mock answers the stream SETUP only after a timing answer.
+    answer_timing(&timing).await;
     let shk = Key32::from_bytes([9u8; 32]);
     let resp = client
         .call(setup2(control.local_addr().unwrap().port(), shk.as_bytes()))
@@ -225,6 +227,15 @@ async fn stream(mock: &MockReceiver, pair: bool) -> Stream {
         key,
         shk,
     }
+}
+
+/// Answers the next timing request on the sender's timing socket, as the sender's TimingServer does.
+async fn answer_timing(timing: &UdpSocket) {
+    let (bytes, from) = recv_udp(timing).await;
+    let request = TimingPacket::decode(&bytes).unwrap();
+    assert!(!request.reply);
+    let reply = timing_reply(&request, NtpTime(5 << 32));
+    timing.send_to(&reply.encode(), from).await.unwrap();
 }
 
 async fn recv_udp(sock: &UdpSocket) -> (Vec<u8>, SocketAddr) {
@@ -486,7 +497,7 @@ async fn timing_requests_reach_the_timing_socket_and_replies_are_recorded() {
     let mock = start(vec![]).await;
     let s = stream(&mock, false).await;
 
-    // The first request goes out at once, the later ones every second.
+    // The first request went out at once (`stream` answered it); the later ones come every second.
     let (bytes, from) = recv_udp(&s.timing).await;
     assert_eq!(bytes.len(), 32);
     assert_eq!(bytes[1], 0xD2);
@@ -502,6 +513,36 @@ async fn timing_requests_reach_the_timing_socket_and_replies_are_recorded() {
     mock.send_timing_request().await.unwrap();
     let (bytes, _) = recv_udp(&s.timing).await;
     assert_eq!(bytes[1], 0xD2);
+    mock.close().await;
+}
+
+#[tokio::test]
+async fn second_setup_waits_until_the_sender_answers_a_timing_request() {
+    let mock = start(vec![]).await;
+    let mut client = Client::connect(mock.addr()).await;
+    let timing = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let control = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let resp = client
+        .call(setup1(timing.local_addr().unwrap().port()))
+        .await;
+    assert_eq!(resp.status, 200);
+    let req = setup2(control.local_addr().unwrap().port(), &[9u8; 32]).with_header("CSeq", 99);
+    client.send(&req).await;
+    // No timing answer yet: the SETUP stays unanswered, as on the Master HomePod (2026-11-13).
+    let early = tokio::time::timeout(Duration::from_millis(500), client.recv()).await;
+    assert!(
+        early.is_err(),
+        "the stream SETUP was answered before any timing answer"
+    );
+    assert!(
+        !mock
+            .events()
+            .iter()
+            .any(|e| matches!(e, MockEvent::Setup2 { .. }))
+    );
+    answer_timing(&timing).await;
+    let resp = client.recv().await;
+    assert_eq!(resp.status, 200);
     mock.close().await;
 }
 
