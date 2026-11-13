@@ -14,10 +14,12 @@ use tracing::warn;
 
 use crate::{Core, DISCOVER_TIMEOUT, VOLUME_KEY_PREFIX};
 
-/// The built-in tone: a beep that sounds like a test, not music.
-pub(crate) const TONE_HZ: u32 = 880;
-/// The length of the built-in tone and of the built-in silence.
-pub(crate) const BUILTIN_MS: u32 = 1000;
+/// The built-in tone (D83): 440 Hz for 2 s.
+pub(crate) const TONE_HZ: u32 = 440;
+/// The length of the built-in tone (D83).
+pub(crate) const TONE_MS: u32 = 2000;
+/// The length of the built-in silence (D83).
+pub(crate) const SILENCE_MS: u32 = 1000;
 /// The largest repeat count.
 const MAX_REPEAT: u64 = 1000;
 
@@ -207,8 +209,8 @@ impl Core {
             return Err(bad("play_media needs at least one speaker as its target"));
         }
         let clip = match media {
-            Media::Tone => Clip::tone(TONE_HZ, BUILTIN_MS),
-            Media::Silence => Clip::silence(BUILTIN_MS),
+            Media::Tone => Clip::tone(TONE_HZ, TONE_MS),
+            Media::Silence => Clip::silence(SILENCE_MS),
             Media::File(path) => self
                 .speakers
                 .load_clip(&path)
@@ -226,6 +228,25 @@ impl Core {
                 };
                 (s.id.clone(), s.level(self.config.default_volume))
             };
+            // D80: a discovered speaker that fails `usable()` is refused. One with `host:` and no
+            // discovery answer is still tried, since there is nothing to judge it by.
+            let refusal = {
+                let inner = self.lock();
+                inner
+                    .spk
+                    .get(idx)
+                    .and_then(|s| s.info.as_ref())
+                    .and_then(|i| i.usable().err())
+            };
+            if let Some(why) = refusal {
+                self.note_failure(
+                    idx,
+                    &AirPlayError::Unsupported(why.clone()),
+                    Some(why.clone()),
+                );
+                failed.push((id, why));
+                continue;
+            }
             match self.target_for(idx).await {
                 Ok(target) => picks.push(Pick {
                     idx,

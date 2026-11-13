@@ -1,7 +1,5 @@
 //! Tests of the plugin over `FakeSpeakers` and `FakeBackend`, in paused time. No network, no sound.
 //!
-//! Tests marked `ignore` call a body that cards AU (clips) or DS (`SpeakerInfo::usable`) have not
-//! written yet. They pass once those cards are merged: run `cargo test -- --include-ignored`.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -19,11 +17,9 @@ use lar_plugin_api::{
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use crate::actions::{BUILTIN_MS, TONE_HZ};
+use crate::actions::{SILENCE_MS, TONE_HZ, TONE_MS};
 use crate::fake::{Call, FakeSpeakers};
 use crate::{Airplay, entity_id};
-
-const AU_DS: &str = "until cards AU and DS";
 
 const FOUR: &str = "\
 speakers:
@@ -77,7 +73,8 @@ fn info(name: &str, last: u8) -> SpeakerInfo {
         model: "AudioAccessory5,1".to_string(),
         os_version: Some("18.1".to_string()),
         source_version: Some("690.7.1".to_string()),
-        features: 0,
+        // AirPlay 2 (bit 38) with transient pairing (bit 43), as the HomePods advertise.
+        features: (1 << 38) | (1 << 43),
         flags: 0,
         acl: None,
     }
@@ -263,9 +260,7 @@ async fn a_bad_config_is_refused_in_setup() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until cards AU and DS"]
 async fn discovery_finds_three_of_four_then_the_fourth_comes_back() {
-    let _ = AU_DS;
     let fake = Arc::new(FakeSpeakers::new());
     let three = vec![
         info("Kitchen", 1),
@@ -355,7 +350,6 @@ async fn a_host_that_does_not_resolve_makes_the_speaker_unavailable() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until cards AU and DS"]
 async fn play_media_with_the_tone_starts_two_speakers_and_events_drive_the_state() {
     let fake = Arc::new(FakeSpeakers::new());
     fake.push_discover(Ok(vec![
@@ -395,7 +389,7 @@ async fn play_media_with_the_tone_starts_two_speakers_and_events_drive_the_state
             }
         ]
     );
-    assert_eq!(*clip, Clip::tone(TONE_HZ, BUILTIN_MS));
+    assert_eq!(*clip, Clip::tone(TONE_HZ, TONE_MS));
     assert_eq!(
         *opts,
         PlayOptions {
@@ -429,7 +423,6 @@ async fn play_media_with_the_tone_starts_two_speakers_and_events_drive_the_state
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn volume_comes_from_the_data_then_the_stored_level_then_the_speaker_then_the_default() {
     let rig = rig(FOUR_BY_HOST).await;
     for (host, last) in [("10.0.0.1", 1), ("10.0.0.2", 2), ("10.0.0.3", 3)] {
@@ -530,7 +523,6 @@ async fn bad_repeat_and_max_duration_values_are_errors_that_name_the_field() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn repeat_and_max_duration_values_become_play_options() {
     let rig = rig(FOUR_BY_HOST).await;
     rig.fake.set_host("10.0.0.1", addr(1));
@@ -606,7 +598,6 @@ async fn files_must_stay_inside_the_media_folder_and_load_errors_come_back() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn a_media_file_is_read_from_the_media_folder_of_the_config_directory() {
     let rig = rig(FOUR_BY_HOST).await;
     rig.fake.set_host("10.0.0.1", addr(1));
@@ -623,7 +614,6 @@ async fn a_media_file_is_read_from_the_media_folder_of_the_config_directory() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn a_busy_target_is_listed_as_failed_and_named_in_health() {
     let rig = rig(FOUR_BY_HOST).await;
     for (host, last) in [
@@ -666,7 +656,6 @@ async fn a_busy_target_is_listed_as_failed_and_named_in_health() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn when_every_target_fails_the_action_errors_with_each_reason() {
     let rig = rig(FOUR_BY_HOST).await;
     rig.fake.set_host("10.0.0.1", addr(1));
@@ -692,7 +681,6 @@ async fn when_every_target_fails_the_action_errors_with_each_reason() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card AU"]
 async fn media_stop_calls_stop_with_the_names_and_returns_the_stopped_speakers() {
     let rig = rig(FOUR_BY_HOST).await;
     rig.fake.set_host("10.0.0.1", addr(1));
@@ -896,7 +884,6 @@ async fn self_test_reports_each_speaker_and_a_failure_degrades_health() {
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "until card DS"]
 async fn discover_returns_a_table_with_the_reason_for_each_speaker() {
     let rig = rig(FOUR_BY_DISCOVERY).await;
     let mut pin = info("Den", 9);
@@ -1032,4 +1019,64 @@ async fn a_restart_keeps_the_stored_volumes_and_the_sender_id() {
 
     let id_after = crate::real::sender_identity(&ctx).await;
     assert_eq!(id_before, id_after);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_discovered_speaker_that_fails_usable_is_refused_and_not_played() {
+    let fake = Arc::new(FakeSpeakers::new());
+    let mut pin = info("Living Room", 2);
+    pin.flags = 0x8;
+    let reason = pin.usable().unwrap_err();
+    fake.push_discover(Ok(vec![info("Kitchen", 1), pin]));
+    let rig = rig_on(Arc::new(FakeBackend::new()), fake, FOUR_BY_DISCOVERY).await;
+    let task = rig.start();
+    settle().await;
+
+    let result = rig
+        .play(
+            &["media_player.kitchen", "media_player.living_room"],
+            json!({"media_content_id": "builtin:silence"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result,
+        json!({
+            "started": ["media_player.kitchen"],
+            "failed": {"media_player.living_room": reason}
+        })
+    );
+    let plays = rig.plays();
+    assert_eq!(plays.len(), 1);
+    assert_eq!(plays[0].0.len(), 1);
+    assert_eq!(plays[0].0[0].name, "Kitchen");
+    assert_eq!(plays[0].1, Clip::silence(SILENCE_MS));
+
+    // Only the refused speaker: the action errors and nothing is played.
+    let err = error_text(
+        rig.play(
+            &["media_player.living_room"],
+            json!({"media_content_id": "builtin:silence"}),
+        )
+        .await,
+    );
+    assert!(err.contains(&reason), "{err}");
+    assert_eq!(rig.plays().len(), 1);
+    (rig.cancel)();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_speaker_with_a_host_and_no_discovery_info_is_still_tried() {
+    let rig = rig(FOUR_BY_HOST).await;
+    rig.fake.set_host("10.0.0.1", addr(1));
+    let result = rig
+        .play(
+            &["media_player.kitchen"],
+            json!({"media_content_id": "builtin:silence"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["started"], json!(["media_player.kitchen"]));
+    assert_eq!(rig.plays()[0].0[0].addr, addr(1));
 }
