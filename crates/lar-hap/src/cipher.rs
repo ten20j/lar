@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+
 use crate::Key32;
 use crate::kdf::KeyPair;
 
@@ -23,14 +25,24 @@ pub enum CipherError {
 
 /// 4 zero bytes, then the counter as 8 bytes little-endian (pyatv support/chacha20.py).
 pub fn nonce(counter: u64) -> [u8; 12] {
-    let _ = counter;
-    todo!("card HK")
+    let mut n = [0u8; 12];
+    n[4..].copy_from_slice(&counter.to_le_bytes());
+    n
 }
 
 /// ChaCha20-Poly1305 with an explicit nonce; the result is ciphertext followed by the tag.
 pub fn seal(key: &Key32, nonce: [u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u8> {
-    let _ = (key, nonce, aad, plain);
-    todo!("card HK")
+    let mut buf = plain.to_vec();
+    // Both calls fail only for a wrong key length (it is always 32) or a message of over 2^38 bytes.
+    #[allow(clippy::expect_used)]
+    less_safe(key)
+        .seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(aad),
+            &mut buf,
+        )
+        .expect("ChaCha20-Poly1305 seals any message this crate can hold");
+    buf
 }
 
 /// Opens what `seal` made.
@@ -40,15 +52,31 @@ pub fn open(
     aad: &[u8],
     sealed: &[u8],
 ) -> Result<Vec<u8>, CipherError> {
-    let _ = (key, nonce, aad, sealed);
-    todo!("card HK")
+    let mut buf = sealed.to_vec();
+    let plain_len = less_safe(key)
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(aad),
+            &mut buf,
+        )
+        .map_err(|_| CipherError::Auth)?
+        .len();
+    buf.truncate(plain_len);
+    Ok(buf)
+}
+
+/// Builds ring's key object from our 32-byte key.
+fn less_safe(key: &Key32) -> LessSafeKey {
+    // `UnboundKey::new` fails only when the key length is wrong; `Key32` is always 32 bytes.
+    #[allow(clippy::expect_used)]
+    LessSafeKey::new(
+        UnboundKey::new(&CHACHA20_POLY1305, key.as_bytes()).expect("a Key32 is 32 bytes"),
+    )
 }
 
 /// One direction: the counter starts at 0 and goes up by 1 per sealed or successfully opened message.
 pub struct CounterCipher {
-    #[allow(dead_code)] // read by the bodies of card HK
     key: Key32,
-    #[allow(dead_code)] // read by the bodies of card HK
     counter: u64,
 }
 
@@ -66,30 +94,29 @@ impl CounterCipher {
 
     /// The nonce counter the next message will use.
     pub fn counter(&self) -> u64 {
-        todo!("card HK")
+        self.counter
     }
 
     /// Seals one message and advances the counter.
     pub fn seal(&mut self, aad: &[u8], plain: &[u8]) -> Vec<u8> {
-        let _ = (aad, plain);
-        todo!("card HK")
+        let sealed = seal(&self.key, nonce(self.counter), aad, plain);
+        self.counter += 1;
+        sealed
     }
 
     /// Opens one message; the counter advances only on success.
     pub fn open(&mut self, aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, CipherError> {
-        let _ = (aad, sealed);
-        todo!("card HK")
+        let plain = open(&self.key, nonce(self.counter), aad, sealed)?;
+        self.counter += 1;
+        Ok(plain)
     }
 }
 
 /// HAP's framing for a byte stream (pyatv auth/hap_session.py): blocks of at most 1,024 plain bytes,
 /// each sent as its 2-byte little-endian length, then the sealed block; the length bytes are the AAD.
 pub struct FramedSession {
-    #[allow(dead_code)] // read by the bodies of card HK
     out: CounterCipher,
-    #[allow(dead_code)] // read by the bodies of card HK
     inp: CounterCipher,
-    #[allow(dead_code)] // read by the bodies of card HK
     buffer: Vec<u8>,
 }
 
@@ -111,18 +138,38 @@ impl FramedSession {
 
     /// Frames and seals `plain` for the wire.
     pub fn seal(&mut self, plain: &[u8]) -> Vec<u8> {
-        let _ = plain;
-        todo!("card HK")
+        let mut wire = Vec::with_capacity(plain.len() + plain.len() / FRAME_MAX * 18 + 18);
+        for block in plain.chunks(FRAME_MAX) {
+            // A block is at most 1,024 bytes, so its length fits in two bytes.
+            let len = (block.len() as u16).to_le_bytes();
+            wire.extend_from_slice(&len);
+            wire.extend_from_slice(&self.out.seal(&len, block));
+        }
+        wire
     }
 
     /// Adds bytes received from the wire.
     pub fn push(&mut self, wire: &[u8]) {
-        let _ = wire;
-        todo!("card HK")
+        self.buffer.extend_from_slice(wire);
     }
 
     /// The plaintext of every complete block received so far (possibly empty).
     pub fn open_available(&mut self) -> Result<Vec<u8>, CipherError> {
-        todo!("card HK")
+        let mut plain = Vec::new();
+        while let Some(&head) = self.buffer.first_chunk::<2>() {
+            let len = u16::from_le_bytes(head) as usize;
+            // Refuse early: waiting for a block that can never be valid would only hold memory.
+            if len > FRAME_MAX {
+                return Err(CipherError::FrameTooLong(len));
+            }
+            let total = 2 + len + TAG_LEN;
+            if self.buffer.len() < total {
+                break;
+            }
+            let block = self.inp.open(&head, &self.buffer[2..total])?;
+            plain.extend_from_slice(&block);
+            self.buffer.drain(..total);
+        }
+        Ok(plain)
     }
 }
