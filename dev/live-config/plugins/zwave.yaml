@@ -16,8 +16,8 @@ quiet_after_hours: 25
 outage_secs: 120
 # Filled in when the sensors are paired. `id` is the node id the stick gave the sensor
 # (`zwave-cli info` lists them), `security` is the class `zwave-cli include` printed.
-# Paired 2026-11-12. Three doors and the two leak sensors follow after their battery change.
+# Doors paired 2026-11-12, Kitchen sink 2026-11-13. Three doors and one leak sensor follow.
 nodes:
   - {id: 10, name: Garage side door, kind: contact, security: s2_authenticated}
   - {id: 11, name: Garage front door, kind: contact, security: s2_authenticated}
-#  - {id: 14, name: Kitchen sink, kind: leak, security: s2_authenticated, quiet_after_hours: 49}
+  - {id: 12, name: Kitchen sink, kind: leak, security: s2_authenticated, quiet_after_hours: 49}

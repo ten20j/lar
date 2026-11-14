@@ -14,9 +14,20 @@ triggers:
 actions:
   - action: notify.ntfy
     data:
-      title: "💧 Water or freeze alert"
+      # "Kitchen sink leak" -> "Kitchen sink": the place comes from the entity's friendly name.
+      title: >-
+        {{ '🥶 Freeze warning' if '_freeze' in trigger.entity_id else '💧 Water leak' }}:
+        {{ trigger.to_state.name | replace(' leak', '') | replace(' freeze', '') | title }}
       message: >-
-        {{ trigger.entity_id }} turned on. Check it now.
+        {%- set place = trigger.to_state.name | replace(' leak', '') | replace(' freeze', '') | title -%}
+        {%- set at = now().strftime('%-I:%M %p') -%}
+        {%- if '_freeze' in trigger.entity_id -%}
+        The {{ place }} sensor reads near freezing at {{ at }}. The pipes there could freeze:
+        add heat or let a tap drip.
+        {%- else -%}
+        The {{ place }} sensor found water at {{ at }}. Check for a leak now, and shut off the
+        water if needed.
+        {%- endif -%}
       priority: 5
       tags: [rotating_light]
   - delay: "00:15:00"
