@@ -9,6 +9,7 @@ triggers:
     entity_id:
       - binary_sensor.garage_side_door
       - binary_sensor.garage_front_door
+      - binary_sensor.front_door
       - binary_sensor.kitchen_sink_leak
       - binary_sensor.water_heater_leak
     to: unavailable

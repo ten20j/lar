@@ -127,6 +127,9 @@ pub(crate) async fn exclude(
     ui: &dyn InclusionUi,
 ) -> Result<Removed, Error> {
     let inner = &ctrl.inner;
+    // See `include`: end a mode a killed run left on.
+    stop_add(inner).await;
+    stop_remove(inner).await;
     let (mut status, _guard) = inner.subscribe_status();
     inner
         .link
@@ -186,6 +189,7 @@ pub(crate) async fn exclude(
                 return Ok(Removed { node });
             }
             RemoveStatus::Failed => {
+                stop_remove(inner).await;
                 return Err(Error::Inclusion(
                     "the stick could not remove the device".into(),
                 ));
@@ -211,6 +215,10 @@ pub(crate) async fn include(
     ui: &dyn InclusionUi,
 ) -> Result<Included, Error> {
     let inner = &ctrl.inner;
+    // A run that was killed leaves the stick in pairing or removal mode, and then the stick
+    // answers a new start with "failed" at once. Ending both modes first is harmless.
+    stop_add(inner).await;
+    stop_remove(inner).await;
     let (mut status, _status_guard) = inner.subscribe_status();
     inner
         .link
@@ -283,6 +291,8 @@ pub(crate) async fn include(
                 break;
             }
             AddStatus::Failed => {
+                // The host must end the mode after a failure (Z-Wave host API).
+                stop_add(inner).await;
                 return Err(Error::Inclusion(
                     "the stick could not add the device".into(),
                 ));

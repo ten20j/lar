@@ -223,7 +223,7 @@ async fn nothing_pressed_stops_pairing() {
     };
     assert!(msg.contains("no device was found"), "{msg}");
     let adds = stick.functions().iter().filter(|f| **f == 0x4A).count();
-    assert_eq!(adds, 2, "start and stop");
+    assert_eq!(adds, 3, "stop a leftover mode, start, stop");
     ctrl.close().await;
 }
 
@@ -236,7 +236,7 @@ async fn exclude_reports_the_node_that_left() {
         .await
         .unwrap();
     assert_eq!(got.node, Some(9));
-    assert_eq!(stick.functions().iter().filter(|f| **f == 0x4B).count(), 2);
+    assert_eq!(stick.functions().iter().filter(|f| **f == 0x4B).count(), 3);
     ctrl.close().await;
 }
 
@@ -248,7 +248,7 @@ async fn exclude_times_out_and_stops() {
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Inclusion(_)));
-    assert_eq!(stick.functions().iter().filter(|f| **f == 0x4B).count(), 2);
+    assert_eq!(stick.functions().iter().filter(|f| **f == 0x4B).count(), 3);
     ctrl.close().await;
 }
 
