@@ -10,6 +10,8 @@ triggers:
     entity_id:
       - binary_sensor.kitchen_sink_leak
       - binary_sensor.kitchen_sink_freeze
+      - binary_sensor.water_heater_leak
+      - binary_sensor.water_heater_freeze
     to: "on"
 actions:
   - action: notify.ntfy
