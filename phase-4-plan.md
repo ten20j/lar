@@ -880,3 +880,5 @@ Each step is small; stop and fix anything that surprises. Restart the service on
 - Still to do: Stacy and Halmi each leave and return once (§11 step 6); the live idle run with the real Deco (step 7); main plan revision 10 (step 8); push.
 
 **2026-11-11 later evening:** at 17:35 the Dysons dropped with "No route to host", with the Local Network switch on. Turning it off and on and deleting it did not help, and macOS showed no prompt. A bare binary under launchd gets no prompt. Fix (commit 43eda93): the service now runs from `~/Applications/Lar.app` (bundle id `dev.lar.hub`). Opening the app once brought the prompt; after Allow, the service connected, and the grant survived a rebuild. See `docs/running-on-macos.md`.
+
+**2026-11-13:** the live idle run (§11 step 7) was measured together with Phases 5 and 6: one 10-minute run on a copy of the live config with every real device, the Deco included (`bench/BASELINE.md`, "Live idle run with every real device"). Main plan revision 10 (§11 step 8) is written. Still owed: Stacy's and Halmi's leave-and-return.

@@ -317,3 +317,23 @@ The p50 is lower than Phase 1's live run, so the RSS is dominated by allocator a
 - Idle run with the real HomePods: `cargo xtask idle --duration 10m --config "<live config>"` on a scratch copy (port 18124, service stopped for the run), with the real discovery every 10 minutes. Add the result here and decide the RSS baseline.
 - Memory and CPU during a siren play (the 45 s clip is read into memory: about 8 MB while it plays) and the time to free it afterwards.
 - Linux baselines from the CI footprint job after the push (the job now also runs `mock-airplay`).
+
+## Live idle run with every real device (Phases 4, 5 and 6, wave steps)
+
+*Measured 2026-11-13 19:42–19:52 PST on the Mac mini, `release` profile, default features, HAOS VM down. Config: a copy of the live config (API on 127.0.0.1:18124), so the run had the real Home Connect stream, both Dysons, the four Deco units, the LG ThinQ connection, ntfy, the Z-Wave stick with all 7 Ring sensors, and the four HomePods with discovery. The live service was stopped for the run, because only one program can own the stick. No automation was due during the run. Raw results: [`results/20261114T035325Z-jimMini-aarch64-apple-darwin-release-idle.json`](results/20261114T035325Z-jimMini-aarch64-apple-darwin-release-idle.json) with its samples.*
+
+This one run covers the live measurement that Phase 4 (§11 step 7), Phase 5 (wave 6 step 6) and Phase 6 (wave 6 step 8) each still owed.
+
+| Metric | Live, all plugins | Phase 3 live (Dysons, Home Connect, LG) | §3 target | Verdict |
+|---|---|---|---|---|
+| Idle RSS p50 / max / last (10 min) | **15.96 / 17.84 / 17.19 MB** | 12.71 / 16.30 MB | ≤ 20 MB | Under, with 2.2 MB to spare at the peak |
+| Physical footprint | **6.57 MB** | | n/a | |
+| Idle CPU | 0.102 % of one core | 0.038 % | < 0.5 % | Under |
+| Threads | 4–6 | | n/a | More than the CI workload's 3: blocking-pool threads come and go |
+| Wakeups | 8.6 per minute | | n/a | |
+| Graceful shutdown | 1,029 ms | | n/a | Slower than the mock runs (17–25 ms): the real Deco logout and closing real connections |
+
+**Reading it.** The RSS stays between 16 and 18 MB for the whole run instead of settling, so the peak is the number to watch: 17.84 MB leaves 2.2 MB under §3's 20 MB ceiling, with the comfort plugins (Phase 7) still to come. The physical footprint, what macOS charges the process, is 6.57 MB. CPU is 0.1 % of one core: the Deco poll (four units every 30 s, about 3.4 s each) is most of it. Both Dysons logged one "No route to host" right at start and connected about 1.5 s later; the stick answered within 0.4 s.
+
+**Baselines unchanged.** `budgets.toml` compares the CI workload with mocks; this live run is not like for like and doesn't move a baseline.
+
