@@ -358,5 +358,5 @@ This one run covers the live measurement that Phase 4 (§11 step 7), Phase 5 (wa
 
 **Startup.** The first run gave 1,024 / 3,096 ms, but a full `cargo test --workspace` build ran on the same machine at the time. Rerun on a quiet machine with the same binary and `dev/ci-config` (2026-11-14): 11 / 19 ms, in line with Phases 5 and 6. The result file in `bench/results/phase7/` is the quiet rerun.
 
-**Decision needed (orchestrator with Jim):** whether to raise the size baseline (7,071,888 to 7,304,800 B) and the RSS baseline (13,336,576 to 14,106,624 B), as in Phases 4 to 6, or to look for cuts. The alarm plugin itself meets its 100 KB and 0.2 MB targets.
+**Decision (2026-11-14): Jim chose to raise the baselines.** The `aarch64-apple-darwin` baselines in `budgets.toml` are now 7,304,800 B and 14,106,624 B; the x86_64 Linux baseline follows from the first CI footprint run after the push.
 

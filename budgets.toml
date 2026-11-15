@@ -16,7 +16,10 @@ max_growth_pct = 3
 
 # Baselines per target, for the default features and the release profile.
 # 0 means not measured yet, and the ratchet skips it. Other profiles are not ratcheted.
-# aarch64-apple-darwin: binary from the Phase 6 card E run (bench/BASELINE.md, Phase 6 section), +4.94 % for the
+# aarch64-apple-darwin: binary and idle RSS from the Phase 7 card E run (bench/BASELINE.md, Phase 7 section):
+# +3.29 % binary for the alarm plugin, page, CLI, sessions and start trigger (the plugin itself 96.9 KiB, inside
+# D113's 100 KB), and idle RSS 14.11 MB (+5.8 %, mostly AirPlay's growth measured for the first time; the alarm
+# adds ~0.12 MB), both raised on Jim's go-ahead (2026-11-14). Before that, binary from the Phase 6 card E run (bench/BASELINE.md, Phase 6 section), +4.94 % for the
 # AirPlay sender (lar-hap, lar-airplay and the plugin; over D82's 200 KB target), raised on Jim's go-ahead (2026-11-13).
 # Before that, binary from the Phase 5 run (bench/BASELINE.md, Phase 5 section), +4.13 % for the
 # Z-Wave driver and plugin, and idle RSS from that run's p50 with the zwave plugin (13.34 MB, +40 %; settled cost ~0.7 MB, physical
@@ -35,8 +38,8 @@ max_growth_pct = 3
 # The other Linux sizes come from the cross job (with `webpki-roots`); they are recorded but
 # not gated, and their idle memory is unmeasured (no Linux ARM host or Pi yet).
 [baseline."aarch64-apple-darwin"]
-binary_bytes = 7_071_888
-idle_rss_bytes = 13_336_576
+binary_bytes = 7_304_800
+idle_rss_bytes = 14_106_624
 
 [baseline."aarch64-unknown-linux-gnu"]
 binary_bytes = 5_199_392
