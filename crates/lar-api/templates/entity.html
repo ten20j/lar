@@ -1,15 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ e.id }}{% endblock %}
+{% block title %}{{ e.name }}{% endblock %}
 {% block body %}
-<h1>{{ e.id }}</h1>
+<h1>{{ e.name }}</h1>
+<p class="muted entity-id">{{ e.id }}</p>
 {% if done %}<p class="notice" role="status">Done: {{ done }}</p>{% endif %}
 {% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
+<div class="scroll">
 <table>
 <tr><th>State</th><td>{{ e.label }}{% if e.label != e.state %} <span class="muted">({{ e.state }})</span>{% endif %}</td></tr>
 <tr><th>Last changed</th><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
 <tr><th>Last updated</th><td><time datetime="{{ e.updated_utc }}">{{ e.updated }}</time></td></tr>
 <tr><th>Plugin</th><td>{% if e.owner %}<a href="/ui/plugins/{{ e.owner|urlencode }}">{{ e.owner }}</a>{% else %}<span class="muted">none</span>{% endif %}</td></tr>
 </table>
+</div>
 {% if history %}
 <h2>History</h2>
 <p class="ranges">
@@ -22,6 +25,7 @@
 {% else %}
 {{ history.svg|safe }}
 {% if history.note %}<p class="muted">{{ history.note }}</p>{% endif %}
+<div class="scroll">
 <table>
 <tr><th>Time</th><th>Value</th><th></th></tr>
 {% for r in history.rows %}
@@ -30,10 +34,12 @@
 <tr><td colspan="3" class="muted">No readings in this range.</td></tr>
 {% endfor %}
 </table>
+</div>
 <p>{% if history.newer %}<a href="{{ history.newer }}">Newer</a> {% endif %}{% if history.older %}<a href="{{ history.older }}">Older</a>{% endif %}</p>
 {% endif %}
 {% endif %}
 <h2>Attributes</h2>
+<div class="scroll">
 <table>
 <tr><th>Name</th><th>Value</th></tr>
 {% for a in attributes %}
@@ -42,27 +48,31 @@
 <tr><td colspan="2" class="muted">None.</td></tr>
 {% endfor %}
 </table>
+</div>
 <h2>Controls</h2>
+<div class="controls">
 {% for c in controls %}
 <form method="post" action="/ui/entities/{{ e.id|urlencode }}/call">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="action" value="{{ c.action }}">
 {% if c.kind == "select" %}
-<label for="v-{{ c.action }}">{{ c.action }}</label>
+<label for="v-{{ c.action }}">Value</label>
 <select id="v-{{ c.action }}" name="v">
 {% for o in c.options %}<option value="{{ o }}"{% if o == c.selected %} selected{% endif %}>{{ o }}</option>{% endfor %}
 </select>
 {% elif c.kind == "number" %}
-<label for="v-{{ c.action }}">{{ c.action }}</label>
+<label for="v-{{ c.action }}">Value</label>
 <input id="v-{{ c.action }}" type="number" name="v" step="{{ c.step }}"{% if c.min is not none %} min="{{ c.min }}"{% endif %}{% if c.max is not none %} max="{{ c.max }}"{% endif %}{% if c.value is not none %} value="{{ c.value }}"{% endif %}>
 {% elif c.kind == "json" %}
-<label for="data-{{ c.action }}">{{ c.action }}: data (a JSON object)</label>
+<label for="data-{{ c.action }}">Data (a JSON object)</label>
 <textarea id="data-{{ c.action }}" name="data" spellcheck="false"></textarea>
 {% endif %}
 <button type="submit">{{ c.label }}</button>
+<p class="action-name"><small class="muted">{{ c.action }}</small></p>
 </form>
 {% else %}
 <p class="muted">No controls.</p>
 {% endfor %}
+</div>
 <p><a href="/ui/">Back to status</a></p>
 {% endblock %}

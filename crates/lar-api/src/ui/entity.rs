@@ -10,13 +10,24 @@ use lar_plugin_api::ActionCall;
 use serde_json::{Value, json};
 
 use super::{
-    controls, csrf_ok, entity_owner, error_page, forbidden, history, hub_error_status, local, page,
-    percent_encode, state_label, utc, words_for,
+    controls, csrf_ok, display_name, entity_owner, error_page, forbidden, history,
+    hub_error_status, local, page, percent_encode, state_label, utc, words_for,
 };
 use crate::ApiState;
 use crate::auth::Session;
 
 // ---- entities ----
+
+/// The `next` value of a call form, if it is safe to redirect to: a path under `/ui/` with no
+/// `//`, no `\` and no control characters (ASCII below 0x20, or 0x7f). Anything else is `None`.
+fn safe_next(next: Option<&str>) -> Option<&str> {
+    let next = next?;
+    let ok = next.starts_with("/ui/")
+        && !next.contains("//")
+        && !next.contains('\\')
+        && !next.chars().any(|c| c < ' ' || c == '\u{7f}');
+    ok.then_some(next)
+}
 
 async fn entity_page(
     state: &ApiState,
@@ -73,6 +84,7 @@ async fn entity_page(
             "history": history,
             "e": {
                 "id": st.entity_id.as_str(),
+                "name": display_name(&st),
                 "state": st.state,
                 "label": state_label(&st),
                 "changed": local(st.last_changed),
@@ -162,12 +174,20 @@ pub(super) async fn entity_call(
         data,
     };
     match state.hub.call(call).await {
-        Ok(_) => Redirect::to(&format!(
-            "/ui/entities/{}?done={}",
-            percent_encode(&entity_id),
-            percent_encode(action)
-        ))
-        .into_response(),
+        Ok(_) => {
+            let to = match safe_next(form.get("next").map(String::as_str)) {
+                Some(path) => {
+                    let sep = if path.contains('?') { '&' } else { '?' };
+                    format!("{path}{sep}done={}", percent_encode(action))
+                }
+                None => format!(
+                    "/ui/entities/{}?done={}",
+                    percent_encode(&entity_id),
+                    percent_encode(action)
+                ),
+            };
+            Redirect::to(&to).into_response()
+        }
         Err(e) => {
             entity_page(
                 &state,
