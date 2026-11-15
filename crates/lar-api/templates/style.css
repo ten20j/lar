@@ -42,3 +42,13 @@ details { margin: .6rem 0; }
 .chart .s7, .sw.s7 { fill: #6c757d; }
 .step.running { background: #e6f0ff; font-weight: bold; }
 .running { color: #0b4fa8; }
+
+/* The alarm page: one column, big buttons for a phone (Phase 7, D111). */
+.alarm { max-width: 28rem; margin: 0 auto; }
+.alarm form { margin: 0; }
+.alarm .state { font-size: 2.2rem; margin: 1rem 0 .3rem; }
+.alarm .until { font-size: 1.2rem; margin: 0 0 .8rem; }
+.alarm button { display: block; width: 100%; min-height: 3.2rem; margin: .6rem 0 0; font-size: 1.2rem; border-radius: .5rem; border: 1px solid #888; background: #f2f2f2; }
+.alarm button.disarm { background: #c62828; color: #fff; border-color: #8e0000; font-weight: 700; margin-top: 1rem; }
+.alarm .force { display: flex; gap: .6rem; align-items: center; min-height: 3rem; font-weight: 400; }
+.alarm .force input { width: 1.4rem; height: 1.4rem; }
