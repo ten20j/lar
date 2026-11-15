@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block fulltitle %}Alarm – Lar{% endblock %}
-{% block head %}{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block refresh %}{% if refresh %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
 {% block body %}
-<main class="alarm">
+<main class="alarm"{% if panel %} data-live-every="5"{% endif %}>
 {% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
 {% if not panel %}
 <h1>Alarm</h1>
@@ -14,6 +14,7 @@
 <button type="submit" class="disarm">Disarm</button>
 </form>
 {% endif %}
+<div id="alarm-state" data-live data-state="{{ panel.state }}">
 <h1 class="state {{ panel.tone }}">{{ panel.headline }}</h1>
 {% if panel.until %}<p class="until">{{ panel.until }}</p>{% endif %}
 {% if panel.triggered_by and (panel.state == "triggered" or panel.state == "pending") %}<p class="bad">Set off by {{ panel.triggered_by }}</p>{% endif %}
@@ -22,6 +23,7 @@
 {% if panel.open %}<p>Open now: {{ panel.open|join(", ") }}</p>{% endif %}
 {% if panel.bypassed %}<p class="warn">Not watched (open when armed): {{ panel.bypassed|join(", ") }}</p>{% endif %}
 {% if panel.unavailable %}<p class="warn">Not reporting: {{ panel.unavailable|join(", ") }}</p>{% endif %}
+</div>
 {% if panel.modes %}
 <form method="post" action="/ui/alarm/arm">
 <input type="hidden" name="csrf" value="{{ csrf }}">

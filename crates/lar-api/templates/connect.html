@@ -1,8 +1,10 @@
 {% extends "base.html" %}
-{% block head %}{% if refresh %}<meta http-equiv="refresh" content="5; url={{ self_url }}">{% endif %}{% endblock %}
+{% block refresh %}{% if refresh %}<noscript><meta http-equiv="refresh" content="5; url={{ self_url }}"></noscript>{% endif %}{% endblock %}
 {% block title %}connect {{ p.domain }}{% endblock %}
 {% block body %}
+<main{% if refresh %} data-live-every="5"{% endif %}>
 <h1>Connect {{ p.domain }}</h1>
+<div id="connect-state" data-live>
 <p>Health: <span class="{{ p.health.class }}">{{ p.health.label }}{% if p.health.reason %}: {{ p.health.reason }}{% endif %}</span></p>
 {% if connected %}
 <p class="notice">Connected.</p>
@@ -19,5 +21,7 @@
 </form>
 {% endif %}
 {% endif %}
+</div>
 <p><a href="/ui/plugins/{{ p.domain|urlencode }}">Back to {{ p.domain }}</a></p>
+</main>
 {% endblock %}
