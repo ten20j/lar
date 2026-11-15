@@ -325,9 +325,14 @@ async fn unavailable_rows_are_dimmed_and_say_so() {
         entity("sensor.alive", "5", Some("Live sensor")),
     ]);
     let b = app.get("/ui/system").await.body;
-    assert_eq!(b.matches(r#"<tr class="muted">"#).count(), 1, "{b}");
+    assert_eq!(
+        b.matches(r#"<tr id="row-sensor.dead" class="muted">"#)
+            .count(),
+        1,
+        "{b}"
+    );
     assert!(b.contains("(unavailable)"));
-    assert!(pos(&b, r#"<tr class="muted">"#) < pos(&b, "Dead sensor"));
+    assert!(pos(&b, r#"<tr id="row-sensor.dead" class="muted">"#) < pos(&b, "Dead sensor"));
     assert!(pos(&b, "Dead sensor") < pos(&b, "Live sensor"));
     assert_eq!(b.matches("(unavailable)").count(), 1);
 }

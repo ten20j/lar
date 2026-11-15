@@ -2,7 +2,7 @@
 <form method="post" action="/ui/entities/{{ e.id|urlencode }}/call" class="quick-toggle">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="action" value="{{ e.toggle.action }}">
-<input type="hidden" name="next" value="{{ next }}">
+<input type="hidden" name="next" value="{{ next }}#row-{{ e.id }}">
 <button type="submit" aria-label="{{ e.toggle.label }} {{ e.name }}">{{ e.toggle.label }}</button>
 </form>
 {% endif %}

@@ -35,7 +35,15 @@ pub fn routes() -> Router<ApiState> {
 }
 
 async fn stylesheet() -> Response {
-    ([(CONTENT_TYPE, "text/css; charset=utf-8")], STYLE).into_response()
+    // no-cache: after an upgrade, phones must not keep the old stylesheet.
+    (
+        [
+            (CONTENT_TYPE, "text/css; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        STYLE,
+    )
+        .into_response()
 }
 
 async fn app_js() -> Response {

@@ -68,9 +68,15 @@ fn problems(
     now: Timestamp,
 ) -> Vec<Value> {
     let mut out = Vec::new();
+    let unavailable: Vec<&str> = alarm_panel["unavailable"]
+        .as_array()
+        .map(|l| l.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     for p in plugins {
         let (word, reason) = match &p.health {
             Some(Health::Down(r)) => ("down", r),
+            // The alarm is degraded by its quiet sensors, which get their own clearer line below.
+            Some(Health::Degraded(_)) if p.domain == "alarm" && !unavailable.is_empty() => continue,
             Some(Health::Degraded(r)) => ("degraded", r),
             _ => continue,
         };
@@ -93,10 +99,6 @@ fn problems(
             format!("/ui/automations/{}", super::urlencode(&a.id)),
         ));
     }
-    let unavailable: Vec<&str> = alarm_panel["unavailable"]
-        .as_array()
-        .map(|l| l.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
     if !unavailable.is_empty() {
         out.push(problem(
             format!("Alarm sensors not reporting: {}", unavailable.join(", ")),

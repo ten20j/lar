@@ -6,3 +6,13 @@
 .entity-group summary { font-weight: 600; cursor: pointer; min-height: 44px; line-height: 44px; }
 .entity-group table { margin-bottom: .5rem; }
 .entity-id { word-break: break-all; }
+/* Fixed column widths, so every group lines up and a long id can't squeeze the name column. */
+.entity-group table { table-layout: fixed; }
+.entity-group th:nth-child(2) { width: 30%; }
+.entity-group th:nth-child(3) { width: 5.5rem; padding-left: 0; padding-right: 0; }
+.entity-group td:nth-child(3) { padding-left: 0; padding-right: 0; }
+.entity-group .quick-toggle button { padding: .4rem .3rem; width: 100%; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.entity-group td { overflow-wrap: anywhere; }
+/* The row a one-tap toggle came back to. */
+.entity-group tr:target td { background: var(--notice-bg); }

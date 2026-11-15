@@ -177,8 +177,12 @@ pub(super) async fn entity_call(
         Ok(_) => {
             let to = match safe_next(form.get("next").map(String::as_str)) {
                 Some(path) => {
+                    // `done=` goes into the query, before any `#row-…` fragment, so the
+                    // browser lands back on the row that was tapped.
+                    let (path, frag) = path.split_once('#').map_or((path, ""), |(p, f)| (p, f));
                     let sep = if path.contains('?') { '&' } else { '?' };
-                    format!("{path}{sep}done={}", percent_encode(action))
+                    let hash = if frag.is_empty() { "" } else { "#" };
+                    format!("{path}{sep}done={}{hash}{frag}", percent_encode(action))
                 }
                 None => format!(
                     "/ui/entities/{}?done={}",

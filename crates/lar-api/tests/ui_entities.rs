@@ -513,7 +513,7 @@ async fn toggle_sends_the_system_page_path_with_its_query_as_next() {
     let body = app.get("/ui/system?q=lamp").await.body;
     let form = toggle_form(&body, "switch.lamp");
     assert!(
-        form.contains(r#"name="next" value="/ui/system?q=lamp""#),
+        form.contains(r#"name="next" value="/ui/system?q=lamp#row-switch.lamp""#),
         "{form}"
     );
     assert!(form.contains(r#"name="csrf" value=""#));
@@ -526,13 +526,17 @@ async fn next_is_honoured_for_a_safe_ui_path() {
         ("/ui/system?q=x", "/ui/system?q=x&done=switch.turn_on"),
         ("/ui/system", "/ui/system?done=switch.turn_on"),
         ("/ui/", "/ui/?done=switch.turn_on"),
+        (
+            "/ui/system?q=x#row-switch.lamp",
+            "/ui/system?q=x&done=switch.turn_on#row-switch.lamp",
+        ),
     ] {
         let body = format!("action=switch.turn_on&next={}", enc(next));
         let r = app.post("switch.lamp", &body).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{next}");
         assert_eq!(r.location, to, "{next}");
     }
-    assert_eq!(app.hub.calls().len(), 3);
+    assert_eq!(app.hub.calls().len(), 4);
 }
 
 #[tokio::test]

@@ -46,12 +46,11 @@
 <summary>{{ g.name }} ({{ g.count }})</summary>
 <div class="scroll">
 <table>
-<tr><th>Entity</th><th>State</th><th>Changed</th><th></th></tr>
+<tr><th>Entity</th><th>State</th><th><span class="visually-hidden">Control</span></th></tr>
 {% for e in g.entities %}
-<tr{% if e.unavailable %} class="muted"{% endif %}>
+<tr id="row-{{ e.id }}"{% if e.unavailable %} class="muted"{% endif %}>
 <td><a href="/ui/entities/{{ e.id|urlencode }}">{{ e.name }}</a>{% if e.name != e.id %}<br><small class="muted entity-id">{{ e.id }}</small>{% endif %}</td>
-<td>{{ e.label }}{% if e.unavailable %} <span class="muted">(unavailable)</span>{% endif %}</td>
-<td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td>
+<td>{{ e.label }}{% if e.unavailable %} <span class="muted">(unavailable)</span>{% endif %}<br><small class="muted"><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></small></td>
 <td>{% include "toggle.html" %}</td>
 </tr>
 {% endfor %}

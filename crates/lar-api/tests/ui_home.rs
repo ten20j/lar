@@ -276,6 +276,34 @@ async fn problems_come_in_the_planned_order() {
 }
 
 #[tokio::test]
+async fn quiet_alarm_sensors_are_listed_once_not_twice() {
+    let app = app().await;
+    app.hub.set_plugins(vec![plugin(
+        "alarm",
+        true,
+        Some(Health::Degraded(
+            "doors not reporting: binary_sensor.back_door".into(),
+        )),
+        &[],
+    )]);
+    app.hub.set_states(vec![alarm_panel(
+        "disarmed",
+        serde_json::json!({"unavailable_sensors": ["binary_sensor.back_door"]}),
+    )]);
+    let r = app.get("/ui/").await;
+    let p = region(&r.body, "home-problems");
+    assert_eq!(p.matches("Problem:").count(), 1, "{p}");
+    assert!(p.contains("Alarm sensors not reporting: binary_sensor.back_door"));
+
+    // A degraded alarm with every sensor reporting still shows its own health line.
+    app.hub
+        .set_states(vec![alarm_panel("disarmed", serde_json::json!({}))]);
+    let r = app.get("/ui/").await;
+    let p = region(&r.body, "home-problems");
+    assert!(p.contains("Plugin alarm is degraded"), "{p}");
+}
+
+#[tokio::test]
 async fn a_failed_run_is_a_problem_for_24_hours_only() {
     let app = app().await;
     app.hub
