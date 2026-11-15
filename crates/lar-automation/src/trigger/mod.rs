@@ -3,6 +3,7 @@
 //! This file is the contract. `time`, `state` and `sun` each expose `arm` and `validate` with the
 //! same shape as the dispatchers below and match on their own `Trigger` variants.
 
+pub mod start;
 pub mod state;
 pub mod sun;
 pub mod time;
@@ -27,7 +28,7 @@ pub struct TriggerEvent {
     pub idx: usize,
     /// The trigger's `id`, or its index as a string, as in HA.
     pub id: String,
-    /// "time" | "state" | "numeric_state" | "sun" | "manual".
+    /// "time" | "state" | "numeric_state" | "sun" | "homeassistant" | "manual".
     pub platform: &'static str,
     /// Timed triggers only: the deadline this fire belongs to.
     pub scheduled: Option<Timestamp>,
@@ -94,7 +95,8 @@ pub fn common(t: &Trigger) -> &Common {
         Trigger::Time { common, .. }
         | Trigger::State { common, .. }
         | Trigger::NumericState { common, .. }
-        | Trigger::Sun { common, .. } => common,
+        | Trigger::Sun { common, .. }
+        | Trigger::Start { common } => common,
     }
 }
 
@@ -121,6 +123,7 @@ pub async fn arm(
             state::arm(t, idx, ctx, tx, next).await
         }
         Trigger::Sun { .. } => sun::arm(t, idx, ctx, tx, next).await,
+        Trigger::Start { .. } => start::arm(t, idx, ctx, tx, next).await,
     }
 }
 
@@ -130,6 +133,7 @@ pub fn validate(t: &Trigger, location: Option<&Location>) -> Vec<String> {
         Trigger::Time { .. } => time::validate(t, location),
         Trigger::State { .. } | Trigger::NumericState { .. } => state::validate(t, location),
         Trigger::Sun { .. } => sun::validate(t, location),
+        Trigger::Start { .. } => start::validate(t),
     }
 }
 

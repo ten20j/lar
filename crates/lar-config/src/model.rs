@@ -260,6 +260,11 @@ pub enum Trigger {
         /// Shared fields.
         common: Common,
     },
+    /// Once, when the runner starts (`trigger: homeassistant` or `lar`, `event: start`).
+    Start {
+        /// Shared fields.
+        common: Common,
+    },
 }
 
 /// Which sun event a trigger follows.

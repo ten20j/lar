@@ -498,3 +498,58 @@ fn plugin_loaders_apply_secrets_and_validate_text() {
     assert!(e.0[0].message.contains("`missing`"));
     assert!(load_plugin_text(d.path(), "brand_new", "").is_ok());
 }
+
+/// Parses one automation with the given trigger lines; returns the error or the first trigger.
+fn start_trigger(trigger_yaml: &str) -> Result<Trigger, lar_config::ConfigError> {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "lar.yaml", "{}\n");
+    write(
+        d.path(),
+        "automations/t.yaml",
+        &format!("id: t\ntriggers:\n  - {trigger_yaml}\nactions:\n  - action: notify.ntfy\n"),
+    );
+    match load(d.path()) {
+        Ok(c) => Ok(c.automations[0].triggers[0].clone()),
+        Err(mut e) => {
+            assert_eq!(e.0.len(), 1, "{e}");
+            Err(e.0.remove(0))
+        }
+    }
+}
+
+#[test]
+fn start_trigger_parses_in_both_spellings() {
+    for kind in ["homeassistant", "lar"] {
+        let t = start_trigger(&format!("trigger: {kind}\n    event: start")).unwrap();
+        assert!(matches!(t, Trigger::Start { .. }), "{t:?}");
+    }
+    // The old `platform:` key works too, and `id` and `enabled` are kept.
+    let t =
+        start_trigger("platform: lar\n    event: start\n    id: boot\n    enabled: false").unwrap();
+    let Trigger::Start { common } = t else {
+        panic!("{t:?}");
+    };
+    assert_eq!(common.id.as_deref(), Some("boot"));
+    assert!(!common.enabled);
+}
+
+#[test]
+fn start_trigger_rejects_shutdown_missing_event_and_unknown_keys() {
+    let e = start_trigger("trigger: homeassistant\n    event: shutdown").unwrap_err();
+    assert!(e.message.contains("event"), "{e:?}");
+    assert!(e.message.contains("only `start`"), "{e:?}");
+    assert_eq!(e.line, Some(3));
+
+    let e = start_trigger("trigger: lar\n    event: bogus").unwrap_err();
+    assert!(e.message.contains("event"), "{e:?}");
+
+    let e = start_trigger("trigger: homeassistant").unwrap_err();
+    assert!(e.message.contains("event"), "{e:?}");
+
+    let e = start_trigger("trigger: lar\n    event: start\n    offset: 5").unwrap_err();
+    assert!(e.message.contains("offset"), "{e:?}");
+
+    // A start event is not a sun event.
+    let e = start_trigger("trigger: sun\n    event: start").unwrap_err();
+    assert!(e.message.contains("event"), "{e:?}");
+}

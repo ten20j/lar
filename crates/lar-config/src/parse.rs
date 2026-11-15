@@ -179,7 +179,14 @@ impl<'de> DeserializeSeed<'de> for Choice {
     }
 }
 
-const PLATFORMS: &[&str] = &["time", "state", "numeric_state", "sun"];
+const PLATFORMS: &[&str] = &[
+    "time",
+    "state",
+    "numeric_state",
+    "sun",
+    "homeassistant",
+    "lar",
+];
 const CONDITIONS: &[&str] = &[
     "state",
     "numeric_state",
@@ -275,7 +282,10 @@ fn read<'de, A: MapAccess<'de>>(map: &mut A, key: &str) -> Result<Val, A::Error>
             Val::Str(map.next_value_seed(Choice(PLATFORMS, "trigger platform"))?)
         }
         "condition" => Val::Str(map.next_value_seed(Choice(CONDITIONS, "condition type"))?),
-        "event" => Val::Str(map.next_value_seed(Choice(&["sunrise", "sunset"], "sun event"))?),
+        "event" => Val::Str(map.next_value_seed(Choice(
+            &["sunrise", "sunset", "start", "shutdown"],
+            "trigger event",
+        ))?),
         "at" | "weekday" | "entity_id" | "state" | "not_from" | "not_to" => {
             Val::Strs(strings(map.next_value()?))
         }
@@ -420,6 +430,7 @@ fn trigger_keys(f: &Fields) -> Vec<&'static str> {
             "for",
         ],
         Some("sun") => &["event", "offset"],
+        Some("homeassistant" | "lar") => &["event"],
         _ => &[
             "at",
             "weekday",
@@ -541,7 +552,10 @@ fn build_trigger(mut f: Fields) -> Result<Trigger, String> {
     let kind = match (f.get::<String>("trigger"), f.get::<String>("platform")) {
         (Some(k), _) | (None, Some(k)) => k,
         (None, None) => {
-            return Err("a trigger needs `trigger:` (time, state, numeric_state or sun)".into());
+            return Err(
+                "a trigger needs `trigger:` (time, state, numeric_state, sun or homeassistant)"
+                    .into(),
+            );
         }
     };
     let common = Common {
@@ -574,13 +588,27 @@ fn build_trigger(mut f: Fields) -> Result<Trigger, String> {
             for_: f.get("for"),
             common,
         },
+        "homeassistant" | "lar" => {
+            let event: String = f.require("event", &what)?;
+            // `shutdown` is HA's too, but Lar has no hook for it yet.
+            if event != "start" {
+                return Err(format!(
+                    "`event: {event}` is not supported on {what}: Lar supports only `start`"
+                ));
+            }
+            Trigger::Start { common }
+        }
         _ => {
             let event: String = f.require("event", &what)?;
             Trigger::Sun {
-                event: if event == "sunrise" {
-                    SunEvent::Sunrise
-                } else {
-                    SunEvent::Sunset
+                event: match event.as_str() {
+                    "sunrise" => SunEvent::Sunrise,
+                    "sunset" => SunEvent::Sunset,
+                    _ => {
+                        return Err(format!(
+                            "`event: {event}` is not a sun event (expected sunrise or sunset)"
+                        ));
+                    }
                 },
                 offset: f.get("offset").unwrap_or(SignedDuration::ZERO),
                 common,

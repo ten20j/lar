@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use lar_config::{Automation, Condition, DurationSpec, Mode, Script, Step, StepKind};
+use lar_config::{Automation, Condition, DurationSpec, Mode, Script, Step, StepKind, Trigger};
 use lar_core::{ActionDispatcher, Bus, Clock, Kv, StateMachine, StateReader, SystemClock};
 use lar_plugin_api::{
     AutomationInfo, EntityId, Event, Redactor, RunOutcome, RunRecord, RunSummary,
@@ -257,6 +257,7 @@ impl Runner {
 
         let mut autos = BTreeMap::new();
         let mut problems = Vec::new();
+        let mut starts = Vec::new();
         for def in automations {
             let (tx, rx) = mpsc::channel(EVENT_QUEUE);
             let ctx = ArmCtx {
@@ -278,6 +279,12 @@ impl Runner {
                     problems.push(format!("{}: triggers/{idx}: {e}", def.id));
                 }
             }
+            // Start triggers fire only after every automation is armed (see `trigger::start`).
+            for (idx, t) in def.triggers.iter().enumerate() {
+                if matches!(t, Trigger::Start { .. }) && trigger::common(t).enabled {
+                    starts.push((tx.clone(), trigger::start::event(t, idx, deps.clock.now())));
+                }
+            }
             drop(tx);
             let last_fire = read_last_fire(&*deps.kv, &def.id).await;
             let auto = Arc::new(Auto {
@@ -292,6 +299,10 @@ impl Runner {
         if !problems.is_empty() {
             cancel.cancel();
             return Err(problems);
+        }
+        for (tx, ev) in starts {
+            // A closed channel means shutdown began; nothing to run then.
+            let _ = tx.send(ev).await;
         }
         Ok(Arc::new(Runner { shared, autos }))
     }
