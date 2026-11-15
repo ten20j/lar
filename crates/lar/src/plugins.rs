@@ -8,6 +8,8 @@ pub fn compiled_in() -> &'static [&'static str] {
     &[
         #[cfg(feature = "airplay")]
         "airplay",
+        #[cfg(feature = "alarm")]
+        "alarm",
         #[cfg(feature = "deco")]
         "deco",
         #[cfg(feature = "dyson")]
@@ -30,6 +32,8 @@ pub fn new_plugin(domain: &str) -> Option<Box<dyn Integration>> {
     match domain {
         #[cfg(feature = "airplay")]
         "airplay" => Some(Box::new(lar_plugin_airplay::Airplay::default())),
+        #[cfg(feature = "alarm")]
+        "alarm" => Some(Box::new(lar_plugin_alarm::Alarm::default())),
         #[cfg(feature = "deco")]
         "deco" => Some(Box::new(lar_plugin_deco::Deco::default())),
         #[cfg(feature = "dyson")]
@@ -56,6 +60,13 @@ mod tests {
     #[test]
     fn zwave_is_compiled_in() {
         assert!(compiled_in().contains(&"zwave"));
+    }
+
+    #[cfg(feature = "alarm")]
+    #[test]
+    fn alarm_is_compiled_in() {
+        assert!(compiled_in().contains(&"alarm"));
+        assert_eq!(new_plugin("alarm").unwrap().domain(), "alarm");
     }
 
     #[cfg(feature = "airplay")]

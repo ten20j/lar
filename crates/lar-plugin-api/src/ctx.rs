@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 
 use crate::types::{
-    Attributes, BoxFuture, EntityDesc, EntityId, Health, PluginError, PublishError,
+    Attributes, BoxFuture, EntityDesc, EntityId, Event, Health, PluginError, PublishError, State,
 };
 
 /// What core gives a plugin. Cheap to clone.
@@ -102,6 +102,17 @@ impl Ctx {
         self.backend.now()
     }
 
+    /// The current state of any entity, whoever owns it (D96).
+    pub fn state(&self, entity_id: &str) -> Option<Arc<State>> {
+        self.backend.state(entity_id)
+    }
+
+    /// Every later event on the bus. On `RecvError::Lagged`, re-read what you need with
+    /// [`Ctx::state`].
+    pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Event> {
+        self.backend.subscribe()
+    }
+
     /// Completes when the plugin should stop.
     pub async fn cancelled(&self) {
         self.cancel.cancelled().await;
@@ -141,4 +152,13 @@ pub trait CtxBackend: Send + Sync + 'static {
     ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>>;
     /// Queues a write of `key` in `domain`'s kv namespace.
     fn kv_put(&self, domain: &'static str, key: &str, value: Vec<u8>);
+    /// The current state of any entity. Default: none, for backends that can't read states.
+    fn state(&self, _entity_id: &str) -> Option<Arc<State>> {
+        None
+    }
+    /// A receiver for the event bus. Default: one whose sender is already gone, so its first
+    /// `recv` is `Closed`.
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Event> {
+        tokio::sync::broadcast::channel(1).1
+    }
 }

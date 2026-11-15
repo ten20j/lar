@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/*",
     "plugins/airplay",
+    "plugins/alarm",
     "plugins/deco",
     "plugins/dyson",
     "plugins/ntfy",
@@ -45,7 +46,8 @@ lar-mqtt = { path = "crates/lar-mqtt" }
 lar-hap = { path = "crates/lar-hap" }
 lar-airplay = { path = "crates/lar-airplay" }
 lar-plugin-airplay = { path = "plugins/airplay" }
-lar-plugin-deco = { path = "plugins/deco" }
+lar-plugin-alarm = { path = "plugins/alarm" }
+lar-plugin-deco ={ path = "plugins/deco" }
 lar-plugin-dyson = { path = "plugins/dyson" }
 lar-plugin-ntfy = { path = "plugins/ntfy" }
 lar-plugin-home-connect = { path = "plugins/home_connect" }
