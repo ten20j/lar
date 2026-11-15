@@ -113,6 +113,19 @@ fn live_copy() -> tempfile::TempDir {
     std::fs::remove_file(dir.path().join("plugins/deco.yaml")).unwrap();
     // Nor may the Z-Wave plugin open the stick's real port (zwave_e2e covers it).
     std::fs::remove_file(dir.path().join("plugins/zwave.yaml")).unwrap();
+    // Nor the alarm, whose start-up run would add a report push (alarm_e2e covers it).
+    std::fs::remove_file(dir.path().join("plugins/alarm.yaml")).unwrap();
+    for entry in std::fs::read_dir(dir.path().join("automations")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("alarm_")
+        {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
     dir
 }
 

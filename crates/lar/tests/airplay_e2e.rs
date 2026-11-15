@@ -465,14 +465,19 @@ fn live_airplay_files_pass_lar_check() {
     assert_eq!(code, Some(0), "lar check: {stdout}{stderr}");
 }
 
-/// No automation in the shipped config starts the siren (D92).
+/// Only the alarm's siren automation starts the siren (D92, widened by Phase 7's D108).
 #[test]
-fn no_automation_triggers_the_siren() {
+fn only_the_alarm_triggers_the_siren() {
     for entry in std::fs::read_dir(repo("dev/live-config/automations")).unwrap() {
         let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap();
+        // `homepod_siren_stop` silences it, so it doesn't count as starting the siren.
+        let starts = text
+            .replace("homepod_siren_stop", "")
+            .contains("homepod_siren");
         assert!(
-            !text.contains("homepod_siren") && !text.contains("media_player.play_media"),
+            !text.contains("media_player.play_media") && (!starts || name == "alarm_siren.yaml"),
             "{} starts the siren",
             path.display()
         );
