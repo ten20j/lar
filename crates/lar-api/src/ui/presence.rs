@@ -32,7 +32,7 @@ pub(super) async fn page(
     };
     let reply = state.hub.call(call).await.map_err(|e| e.to_string());
     let ctx = view(&states, reply, &TimeZone::system(), Timestamp::now());
-    render("presence.html", StatusCode::OK, &session, ctx)
+    render(&state, "presence.html", StatusCode::OK, &session, ctx)
 }
 
 /// A tracker's display name: its `friendly_name`, else the part of the id after the dot.

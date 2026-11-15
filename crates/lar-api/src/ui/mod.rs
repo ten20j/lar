@@ -1,6 +1,7 @@
 //! The web UI (D6): plain HTML forms, no JavaScript. Every POST checks its `csrf` field and
 //! answers with a 303 redirect, except the ones that must show a result or an error on the spot.
 
+mod alarm;
 mod controls;
 mod form;
 mod history;
@@ -58,6 +59,7 @@ const TEMPLATES: &[(&str, &str)] = &[
         "presence.html",
         include_str!("../../templates/presence.html"),
     ),
+    ("alarm.html", include_str!("../../templates/alarm.html")),
 ];
 
 /// serde_json to minijinja values (minijinja's own `serde` feature is not enabled).
@@ -98,9 +100,19 @@ fn env() -> &'static Environment<'static> {
 }
 
 /// Renders `name` with `ctx` (a JSON object) and the session's csrf value.
-fn page(name: &str, status: StatusCode, session: &Session, mut ctx: Value) -> Response {
+fn page(
+    state: &ApiState,
+    name: &str,
+    status: StatusCode,
+    session: &Session,
+    mut ctx: Value,
+) -> Response {
     if let Some(map) = ctx.as_object_mut() {
         map.insert("csrf".into(), json!(session.csrf));
+        map.insert(
+            "alarm_nav".into(),
+            json!(alarm::panel(&state.hub.states().all()).is_some()),
+        );
     }
     let rendered = env().get_template(name).and_then(|t| t.render(to_mj(&ctx)));
     match rendered {
@@ -116,8 +128,14 @@ fn page(name: &str, status: StatusCode, session: &Session, mut ctx: Value) -> Re
     }
 }
 
-fn error_page(session: &Session, status: StatusCode, text: &str) -> Response {
-    page("error.html", status, session, json!({ "message": text }))
+fn error_page(state: &ApiState, session: &Session, status: StatusCode, text: &str) -> Response {
+    page(
+        state,
+        "error.html",
+        status,
+        session,
+        json!({ "message": text }),
+    )
 }
 
 fn hub_error_status(e: &HubError) -> StatusCode {
@@ -129,8 +147,8 @@ fn hub_error_status(e: &HubError) -> StatusCode {
     }
 }
 
-fn hub_error_page(session: &Session, e: &HubError) -> Response {
-    error_page(session, hub_error_status(e), &e.to_string())
+fn hub_error_page(state: &ApiState, session: &Session, e: &HubError) -> Response {
+    error_page(state, session, hub_error_status(e), &e.to_string())
 }
 
 /// The stylesheet, served separately so pages stay small and the CSP can stay strict.
@@ -159,6 +177,10 @@ pub fn routes() -> Router<ApiState> {
         )
         .route("/ui/plugins/{domain}/test", post(send_test))
         .route("/ui/presence", get(presence::page))
+        .route("/ui/alarm", get(alarm::page))
+        .route("/ui/alarm/arm", post(alarm::arm))
+        .route("/ui/alarm/disarm", post(alarm::disarm))
+        .route("/ui/alarm/auto_arm", post(alarm::auto_arm))
         .route("/ui/entities/{entity_id}", get(entity))
         .route("/ui/entities/{entity_id}/call", post(entity_call))
 }
@@ -351,8 +373,11 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
         Some(h) => Some(history::status_json(h.as_ref(), &jiff::tz::TimeZone::system()).await),
         None => None,
     };
-    let home = presence::home_line(&state.hub.states().all());
+    let all_states = state.hub.states().all();
+    let home = presence::home_line(&all_states);
+    let alarm_line = alarm::status_line(&all_states, &jiff::tz::TimeZone::system());
     page(
+        &state,
         "status.html",
         StatusCode::OK,
         &session,
@@ -362,6 +387,7 @@ async fn status(State(state): State<ApiState>, Extension(session): Extension<Ses
             "entities": entities,
             "history": history,
             "home": home,
+            "alarm_line": alarm_line,
         }),
     )
 }
@@ -374,7 +400,12 @@ async fn automation(
     Path(id): Path<String>,
 ) -> Response {
     let Some(info) = find_automation(&state, &id) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such automation.");
+        return error_page(
+            &state,
+            &session,
+            StatusCode::NOT_FOUND,
+            "No such automation.",
+        );
     };
     let runs: Vec<Value> = state
         .hub
@@ -385,6 +416,7 @@ async fn automation(
         .map(run_json)
         .collect();
     page(
+        &state,
         "automation.html",
         StatusCode::OK,
         &session,
@@ -398,9 +430,15 @@ async fn run_confirm(
     Path(id): Path<String>,
 ) -> Response {
     let Some(info) = find_automation(&state, &id) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such automation.");
+        return error_page(
+            &state,
+            &session,
+            StatusCode::NOT_FOUND,
+            "No such automation.",
+        );
     };
     page(
+        &state,
         "run_confirm.html",
         StatusCode::OK,
         &session,
@@ -424,13 +462,15 @@ async fn run_now(
     let mut task = tokio::spawn(async move { hub.run_automation(&run_id).await });
     match tokio::time::timeout(std::time::Duration::from_millis(500), &mut task).await {
         Ok(Ok(Ok(record))) => page(
+            &state,
             "run_result.html",
             StatusCode::OK,
             &session,
             json!({ "r": run_json(&record), "id": id }),
         ),
-        Ok(Ok(Err(e))) => hub_error_page(&session, &e),
+        Ok(Ok(Err(e))) => hub_error_page(&state, &session, &e),
         Ok(Err(_)) => error_page(
+            &state,
             &session,
             StatusCode::INTERNAL_SERVER_ERROR,
             "The run crashed.",
@@ -447,6 +487,7 @@ async fn run_live(
 ) -> Response {
     if let Some(live) = state.hub.live_run(&id) {
         return page(
+            &state,
             "run_live.html",
             StatusCode::OK,
             &session,
@@ -455,12 +496,13 @@ async fn run_live(
     }
     match state.hub.runs(&id).await.first() {
         Some(record) => page(
+            &state,
             "run_result.html",
             StatusCode::OK,
             &session,
             json!({ "r": run_json(record), "id": id }),
         ),
-        None => error_page(&session, StatusCode::NOT_FOUND, "No run to show."),
+        None => error_page(&state, &session, StatusCode::NOT_FOUND, "No run to show."),
     }
 }
 
@@ -532,7 +574,7 @@ fn plugin_page(
     extras: Extras,
 ) -> Response {
     let Some(info) = find_plugin(state, domain) else {
-        return error_page(session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(state, session, StatusCode::NOT_FOUND, "No such plugin.");
     };
     let mut fields_view = Vec::new();
     let mut editor: Option<String> = None;
@@ -576,6 +618,7 @@ fn plugin_page(
         .filter(|f| f["advanced"] == true)
         .collect();
     page(
+        state,
         "plugin.html",
         status,
         session,
@@ -646,10 +689,11 @@ async fn plugin_save(
         return forbidden();
     }
     let Some(pf) = state.hub.plugin_form(&domain) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such plugin.");
     };
     let Some(fields) = form::fields(&pf.schema) else {
         return error_page(
+            &state,
             &session,
             StatusCode::BAD_REQUEST,
             "This plugin's settings can only be edited as text.",
@@ -707,7 +751,7 @@ async fn plugin_save_text(
         return forbidden();
     }
     if find_plugin(&state, &domain).is_none() {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such plugin.");
     }
     let text = submitted.get("text").cloned().unwrap_or_default();
     match state.hub.save_plugin_text(&domain, &text).await {
@@ -736,10 +780,11 @@ async fn send_test(
         return forbidden();
     }
     let Some(info) = find_plugin(&state, &domain) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such plugin.");
     };
     let Some(action) = info.actions.iter().find(|a| a.starts_with("notify.")) else {
         return error_page(
+            &state,
             &session,
             StatusCode::BAD_REQUEST,
             "This plugin sends no notifications.",
@@ -780,10 +825,11 @@ async fn connect(
         return forbidden();
     }
     let Some(info) = find_plugin(&state, &domain) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such plugin.");
     };
     if !info.actions.iter().any(|a| *a == format!("{domain}.login")) {
         return error_page(
+            &state,
             &session,
             StatusCode::BAD_REQUEST,
             "This plugin has no sign-in step.",
@@ -837,7 +883,7 @@ async fn connect_status(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Some(info) = find_plugin(&state, &domain) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such plugin.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such plugin.");
     };
     // The query is user-controlled, so only http(s) links are ever made clickable.
     let url = query
@@ -859,6 +905,7 @@ async fn connect_status(
         percent_encode(&code),
     );
     page(
+        &state,
         "connect.html",
         StatusCode::OK,
         &session,
@@ -888,7 +935,7 @@ async fn entity_page(
     error: Option<String>,
 ) -> Response {
     let Some(st) = state.hub.states().get(entity_id) else {
-        return error_page(session, StatusCode::NOT_FOUND, "No such entity.");
+        return error_page(state, session, StatusCode::NOT_FOUND, "No such entity.");
     };
     let owner = entity_owner(state, entity_id);
     let actions = owner
@@ -925,6 +972,7 @@ async fn entity_page(
         None => None,
     };
     page(
+        state,
         "entity.html",
         status,
         session,
@@ -965,7 +1013,7 @@ async fn entity(
 ) -> Response {
     let hist = match history::parse_params(&query) {
         Ok(p) => p,
-        Err(e) => return error_page(&session, StatusCode::BAD_REQUEST, &e),
+        Err(e) => return error_page(&state, &session, StatusCode::BAD_REQUEST, &e),
     };
     entity_page(
         &state,
@@ -989,7 +1037,7 @@ async fn entity_call(
         return forbidden();
     }
     let Some(st) = state.hub.states().get(&entity_id) else {
-        return error_page(&session, StatusCode::NOT_FOUND, "No such entity.");
+        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such entity.");
     };
     let actions = entity_owner(&state, &entity_id)
         .map(|p| p.actions)

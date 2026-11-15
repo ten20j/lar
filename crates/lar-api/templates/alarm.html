@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block fulltitle %}Alarm – Lar{% endblock %}
+{% block head %}{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block body %}
+<main class="alarm">
+{% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
+{% if not panel %}
+<h1>Alarm</h1>
+<p class="muted">No alarm configured.</p>
+{% else %}
+{% if not panel.disarmed %}
+<form method="post" action="/ui/alarm/disarm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit" class="disarm">Disarm</button>
+</form>
+{% endif %}
+<h1 class="state {{ panel.tone }}">{{ panel.headline }}</h1>
+{% if panel.until %}<p class="until">{{ panel.until }}</p>{% endif %}
+{% if panel.triggered_by and (panel.state == "triggered" or panel.state == "pending") %}<p class="bad">Set off by {{ panel.triggered_by }}</p>{% endif %}
+{% if panel.changed_by %}<p class="muted">Changed by {{ panel.changed_by }}</p>{% endif %}
+{% if panel.failure %}<p class="warn">Last arm failed: {{ panel.failure }}</p>{% endif %}
+{% if panel.open %}<p>Open now: {{ panel.open|join(", ") }}</p>{% endif %}
+{% if panel.bypassed %}<p class="warn">Not watched (open when armed): {{ panel.bypassed|join(", ") }}</p>{% endif %}
+{% if panel.unavailable %}<p class="warn">Not reporting: {{ panel.unavailable|join(", ") }}</p>{% endif %}
+{% if panel.modes %}
+<form method="post" action="/ui/alarm/arm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if panel.force %}<label class="force"><input type="checkbox" name="force" value="on"> Arm even if a door is open</label>{% endif %}
+{% for m in panel.modes %}<button type="submit" name="mode" value="{{ m.mode }}">{{ m.label }}</button>
+{% endfor %}
+</form>
+{% endif %}
+{% if panel.switch and panel.switch.known %}
+<h2>Auto-arm at night: {% if panel.switch.on %}On{% else %}Off{% endif %}</h2>
+<form method="post" action="/ui/alarm/auto_arm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if panel.switch.on %}<button type="submit" name="on" value="0">Turn off</button>{% else %}<button type="submit" name="on" value="1">Turn on</button>{% endif %}
+</form>
+{% endif %}
+{% endif %}
+</main>
+{% endblock %}
