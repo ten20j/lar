@@ -1,0 +1,29 @@
+:root { --fg:#111; --bg:#fff; --muted:#666; --line:#e4e4e4; --accent:#1f6feb;
+        --ok:#1b6e2d; --warn:#8a5a00; --bad:#b00020; --running:#0b4fa8;
+        --notice-bg:#e6f4ea; --warning-bg:#fff4d6; --errors-bg:#fde8ea; --running-bg:#e6f0ff;
+        --button-bg:#f2f2f2; --button-line:#888; --disarm-bg:#c62828; --disarm-line:#8e0000;
+        --s0:#1f6feb; --s1:#e8710a; --s2:#1b8a3a; --s3:#8e44ad; --s4:#c0392b; --s5:#16a2b8; --s6:#b8860b; --s7:#6c757d; }
+.scroll { overflow-x: auto; }
+body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 0 auto; padding: 0 1rem 3rem; line-height: 1.4; }
+nav { display: flex; gap: 1rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+nav form { margin-left: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0 1.5rem; }
+th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+label { display: block; margin-top: .8rem; font-weight: 600; }
+input[type=text], input[type=password], input[type=number], select, textarea { display: block; width: 100%; box-sizing: border-box; padding: .4rem; font-size: 1rem; }
+textarea { font-family: ui-monospace, monospace; min-height: 14rem; }
+button, .button { font-size: 1rem; padding: .4rem .9rem; margin-top: .8rem; cursor: pointer; }
+.help { color: var(--muted); font-size: .9rem; font-weight: 400; display: block; }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.muted { color: var(--muted); }
+tr.bad td, .step.bad { background: var(--errors-bg); }
+.step.warn { background: var(--warning-bg); }
+.notice { background: var(--notice-bg); padding: .5rem .8rem; }
+.warning { background: var(--warning-bg); padding: .5rem .8rem; }
+.errors { background: var(--errors-bg); padding: .5rem .8rem; }
+details { margin: .6rem 0; }
+.code { font-size: 2rem; font-family: ui-monospace, monospace; letter-spacing: .1em; }
+.step.running { background: var(--running-bg); font-weight: bold; }
+.running { color: var(--running); }

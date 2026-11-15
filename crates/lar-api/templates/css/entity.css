@@ -1,0 +1,21 @@
+.ranges a { margin-right: .6rem; }
+.ranges a[aria-current=page] { font-weight: 700; text-decoration: none; color: inherit; }
+.chart { width: 100%; height: auto; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; }
+.chart .line { fill: none; stroke: var(--s0); stroke-width: 1.5; }
+.chart .pt { fill: var(--s0); }
+.chart .bk { fill: var(--s0); fill-opacity: .35; }
+.chart .band { fill: var(--s0); fill-opacity: .18; stroke: none; }
+.chart .hit { fill: transparent; }
+.chart .legend { fill: var(--fg); font-size: 11px; }
+.chart .muted { fill: var(--muted); text-anchor: middle; }
+.chart .sw { stroke: none; }
+.chart .s0, .sw.s0 { fill: var(--s0); }
+.chart .s1, .sw.s1 { fill: var(--s1); }
+.chart .s2, .sw.s2 { fill: var(--s2); }
+.chart .s3, .sw.s3 { fill: var(--s3); }
+.chart .s4, .sw.s4 { fill: var(--s4); }
+.chart .s5, .sw.s5 { fill: var(--s5); }
+.chart .s6, .sw.s6 { fill: var(--s6); }
+.chart .s7, .sw.s7 { fill: var(--s7); }

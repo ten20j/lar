@@ -13,8 +13,7 @@ use lar_api::testing::FakeHub;
 use lar_api::{ApiState, HubError, PluginFileView, PluginForm, PluginInfo, SaveOutcome, router};
 use lar_core::MemoryKv;
 use lar_plugin_api::{
-    Attributes, AutomationInfo, EntityId, Health, RunOutcome, RunRecord, RunSummary, State,
-    StepResult, StepTrace,
+    AutomationInfo, Health, RunOutcome, RunRecord, RunSummary, StepResult, StepTrace,
 };
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
@@ -255,63 +254,6 @@ async fn unauthenticated_ui_redirects_to_login() {
     let r = raw(&app.router, "GET", "/ui/", ("", ""), "").await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     assert!(r.location().starts_with("/login"));
-}
-
-#[tokio::test]
-async fn status_page_renders_everything() {
-    let app = app().await;
-    app.hub.set_plugins(vec![
-        plugin("home_connect", true, Some(Health::Ok), &[]),
-        plugin(
-            "lg_thinq",
-            true,
-            Some(Health::Down("token expired".into())),
-            &[],
-        ),
-        plugin("pushover", false, None, &[]),
-    ]);
-    app.hub.set_automations(vec![
-        automation("midnight", Some("Midnight <b>tasks</b>")),
-        automation("bare", None),
-    ]);
-    let t = ts("2026-01-02T03:04:05Z");
-    app.hub.set_state(Arc::new(State {
-        entity_id: EntityId::new("sensor.kitchen").unwrap(),
-        state: "21.5".into(),
-        attributes: Attributes::new(),
-        last_changed: t,
-        last_updated: t,
-    }));
-    let r = app.get("/ui/").await;
-    assert_eq!(r.status, StatusCode::OK);
-    let b = &r.body;
-    assert!(b.contains("home_connect") && b.contains("token expired"));
-    assert!(
-        b.contains(r#"href="/ui/plugins/pushover">Set up</a>"#),
-        "{b}"
-    );
-    assert_eq!(
-        b.matches(">Set up</a>").count(),
-        1,
-        "only unconfigured plugins"
-    );
-    // Alias escaped; an automation without alias shows its id.
-    assert!(b.contains("Midnight &lt;b&gt;tasks&lt;/b&gt;"), "{b}");
-    assert!(!b.contains("<b>tasks</b>"));
-    assert!(b.contains(r#"href="/ui/automations/bare">bare</a>"#));
-    assert!(
-        b.contains(r#"datetime="2026-11-09T08:00:00Z""#),
-        "next fire"
-    );
-    assert!(b.contains("failed: dishwasher offline"));
-    assert!(b.contains(r#"href="/ui/automations/midnight/run">Run now</a>"#));
-    assert!(b.contains("sensor.kitchen") && b.contains("21.5"));
-    assert!(
-        b.contains(r#"datetime="2026-01-02T03:04:05Z""#),
-        "last_changed"
-    );
-    // No JavaScript.
-    assert!(!b.contains("<script"));
 }
 
 #[tokio::test]

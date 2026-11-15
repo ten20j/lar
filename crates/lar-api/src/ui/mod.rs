@@ -2,11 +2,15 @@
 //! answers with a 303 redirect, except the ones that must show a result or an error on the spot.
 
 mod alarm;
+pub mod assets;
 mod controls;
+mod entity;
 mod form;
 mod history;
+mod home;
 mod presence;
 mod svg;
+mod system;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -16,7 +20,6 @@ use axum::Form;
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::http::header::CONTENT_TYPE;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use lar_plugin_api::{ActionCall, AutomationInfo, Health, RunOutcome, RunRecord, StepResult};
@@ -29,7 +32,9 @@ use crate::hub::{HubError, PluginFileView, PluginInfo, SaveOutcome};
 
 const TEMPLATES: &[(&str, &str)] = &[
     ("base.html", include_str!("../../templates/base.html")),
-    ("status.html", include_str!("../../templates/status.html")),
+    ("home.html", include_str!("../../templates/home.html")),
+    ("system.html", include_str!("../../templates/system.html")),
+    ("toggle.html", include_str!("../../templates/toggle.html")),
     (
         "automation.html",
         include_str!("../../templates/automation.html"),
@@ -113,6 +118,17 @@ fn page(
             "alarm_nav".into(),
             json!(alarm::panel(&state.hub.states().all()).is_some()),
         );
+        map.insert(
+            "presence_nav".into(),
+            json!(
+                state
+                    .hub
+                    .plugins()
+                    .iter()
+                    .any(|p| p.domain == "deco" && p.configured)
+            ),
+        );
+        map.insert("nav".into(), json!(nav_key(name)));
     }
     let rendered = env().get_template(name).and_then(|t| t.render(to_mj(&ctx)));
     match rendered {
@@ -125,6 +141,17 @@ fn page(
             )
                 .into_response()
         }
+    }
+}
+
+/// Which nav link is the current page (D123): `home`, `alarm`, `presence`, `system`, or empty.
+fn nav_key(template: &str) -> &'static str {
+    match template {
+        "home.html" => "home",
+        "alarm.html" => "alarm",
+        "presence.html" => "presence",
+        "system.html" => "system",
+        _ => "",
     }
 }
 
@@ -151,21 +178,13 @@ fn hub_error_page(state: &ApiState, session: &Session, e: &HubError) -> Response
     error_page(state, session, hub_error_status(e), &e.to_string())
 }
 
-/// The stylesheet, served separately so pages stay small and the CSP can stay strict.
-async fn stylesheet() -> Response {
-    (
-        [(CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../../templates/style.css"),
-    )
-        .into_response()
-}
-
-/// The `/ui/...` routes, merged behind auth by [`crate::router`].
+/// The `/ui/...` routes that need a login, merged behind auth by [`crate::router`]. The asset
+/// routes (style, script, icon, manifest) are in [`assets::routes`] and need none.
 pub fn routes() -> Router<ApiState> {
     Router::new()
         .route("/ui", get(|| async { Redirect::to("/ui/") }))
-        .route("/ui/", get(status))
-        .route("/ui/style.css", get(stylesheet))
+        .route("/ui/", get(home::render))
+        .route("/ui/system", get(system::render))
         .route("/ui/automations/{id}", get(automation))
         .route("/ui/automations/{id}/run", get(run_confirm).post(run_now))
         .route("/ui/automations/{id}/live", get(run_live))
@@ -181,8 +200,8 @@ pub fn routes() -> Router<ApiState> {
         .route("/ui/alarm/arm", post(alarm::arm))
         .route("/ui/alarm/disarm", post(alarm::disarm))
         .route("/ui/alarm/auto_arm", post(alarm::auto_arm))
-        .route("/ui/entities/{entity_id}", get(entity))
-        .route("/ui/entities/{entity_id}/call", post(entity_call))
+        .route("/ui/entities/{entity_id}", get(entity::entity))
+        .route("/ui/entities/{entity_id}/call", post(entity::entity_call))
 }
 
 // ---- formatting helpers ----
@@ -342,54 +361,6 @@ fn csrf_ok(session: &Session, form: &HashMap<String, String>) -> bool {
 
 fn forbidden() -> Response {
     (StatusCode::FORBIDDEN, "Forbidden").into_response()
-}
-
-// ---- status ----
-
-async fn status(State(state): State<ApiState>, Extension(session): Extension<Session>) -> Response {
-    let plugins: Vec<Value> = state.hub.plugins().iter().map(plugin_json).collect();
-    let automations: Vec<Value> = state
-        .hub
-        .automations()
-        .iter()
-        .map(automation_json)
-        .collect();
-    let entities: Vec<Value> = state
-        .hub
-        .states()
-        .all()
-        .iter()
-        .map(|s| {
-            json!({
-                "id": s.entity_id.as_str(),
-                "state": s.state,
-                "label": state_label(s),
-                "changed": local(s.last_changed),
-                "changed_utc": utc(s.last_changed),
-            })
-        })
-        .collect();
-    let history = match state.hub.history() {
-        Some(h) => Some(history::status_json(h.as_ref(), &jiff::tz::TimeZone::system()).await),
-        None => None,
-    };
-    let all_states = state.hub.states().all();
-    let home = presence::home_line(&all_states);
-    let alarm_line = alarm::status_line(&all_states, &jiff::tz::TimeZone::system());
-    page(
-        &state,
-        "status.html",
-        StatusCode::OK,
-        &session,
-        json!({
-            "plugins": plugins,
-            "automations": automations,
-            "entities": entities,
-            "history": history,
-            "home": home,
-            "alarm_line": alarm_line,
-        }),
-    )
 }
 
 // ---- automations ----
@@ -923,81 +894,8 @@ async fn connect_status(
     )
 }
 
-// ---- entities ----
-
-async fn entity_page(
-    state: &ApiState,
-    session: &Session,
-    entity_id: &str,
-    hist: &history::Params,
-    status: StatusCode,
-    done: Option<String>,
-    error: Option<String>,
-) -> Response {
-    let Some(st) = state.hub.states().get(entity_id) else {
-        return error_page(state, session, StatusCode::NOT_FOUND, "No such entity.");
-    };
-    let owner = entity_owner(state, entity_id);
-    let actions = owner
-        .as_ref()
-        .map(|p| p.actions.clone())
-        .unwrap_or_default();
-    let controls: Vec<Value> = controls::controls_for(&st, &actions)
-        .iter()
-        .map(controls::Control::to_json)
-        .collect();
-    let attributes: Vec<Value> = st
-        .attributes
-        .iter()
-        .map(|(k, v)| json!({ "name": k, "value": v.to_string() }))
-        .collect();
-    let history = match state.hub.history() {
-        Some(h) => {
-            let base = format!("/ui/entities/{}", percent_encode(entity_id));
-            let tz = jiff::tz::TimeZone::system();
-            let words = words_for(&st.attributes);
-            Some(
-                history::section(
-                    h.as_ref(),
-                    entity_id,
-                    hist,
-                    jiff::Timestamp::now(),
-                    &tz,
-                    &base,
-                    words,
-                )
-                .await,
-            )
-        }
-        None => None,
-    };
-    page(
-        state,
-        "entity.html",
-        status,
-        session,
-        json!({
-            "history": history,
-            "e": {
-                "id": st.entity_id.as_str(),
-                "state": st.state,
-                "label": state_label(&st),
-                "changed": local(st.last_changed),
-                "changed_utc": utc(st.last_changed),
-                "updated": local(st.last_updated),
-                "updated_utc": utc(st.last_updated),
-                "owner": owner.map(|p| p.domain),
-            },
-            "attributes": attributes,
-            "controls": controls,
-            "done": done,
-            "error": error,
-        }),
-    )
-}
-
-/// The plugin whose `entities` contains the id.
-fn entity_owner(state: &ApiState, entity_id: &str) -> Option<PluginInfo> {
+/// The plugin whose `entities` list contains the id.
+pub(crate) fn entity_owner(state: &ApiState, entity_id: &str) -> Option<PluginInfo> {
     state
         .hub
         .plugins()
@@ -1005,96 +903,95 @@ fn entity_owner(state: &ApiState, entity_id: &str) -> Option<PluginInfo> {
         .find(|p| p.entities.iter().any(|e| e == entity_id))
 }
 
-async fn entity(
-    State(state): State<ApiState>,
-    Extension(session): Extension<Session>,
-    Path(entity_id): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    let hist = match history::parse_params(&query) {
-        Ok(p) => p,
-        Err(e) => return error_page(&state, &session, StatusCode::BAD_REQUEST, &e),
-    };
-    entity_page(
-        &state,
-        &session,
-        &entity_id,
-        &hist,
-        StatusCode::OK,
-        query.get("done").cloned(),
-        None,
-    )
-    .await
+/// What to call an entity: its `friendly_name` attribute when it is a non-empty string, else its id.
+#[allow(dead_code)] // HM, SY and QC use it.
+pub(crate) fn display_name(s: &lar_plugin_api::State) -> String {
+    match s.attributes.get("friendly_name").and_then(Value::as_str) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => s.entity_id.as_str().to_owned(),
+    }
 }
 
-async fn entity_call(
-    State(state): State<ApiState>,
-    Extension(session): Extension<Session>,
-    Path(entity_id): Path<String>,
-    Form(form): Form<HashMap<String, String>>,
-) -> Response {
-    if !csrf_ok(&session, &form) {
-        return forbidden();
-    }
-    let Some(st) = state.hub.states().get(&entity_id) else {
-        return error_page(&state, &session, StatusCode::NOT_FOUND, "No such entity.");
-    };
-    let actions = entity_owner(&state, &entity_id)
+/// The entity as the list row template value (used by HM for problems and SY for the list):
+/// `{id, name, state, label, changed, changed_utc, unavailable, toggle}`. `toggle` is
+/// `{action, label, on}` or null (D117).
+#[allow(dead_code)] // HM and SY use it.
+pub(crate) fn entity_row(state: &ApiState, s: &lar_plugin_api::State) -> Value {
+    let actions = entity_owner(state, s.entity_id.as_str())
         .map(|p| p.actions)
         .unwrap_or_default();
-    let plain = history::Params::default();
-    let bad = |text: String| {
-        entity_page(
-            &state,
-            &session,
-            &entity_id,
-            &plain,
-            StatusCode::BAD_REQUEST,
-            None,
-            Some(text),
-        )
-    };
-    let action = form.get("action").map_or("", String::as_str);
-    let Some(control) = controls::controls_for(&st, &actions)
-        .into_iter()
-        .find(|c| c.action == action)
-    else {
-        return bad(format!("This entity has no control for \"{action}\".")).await;
-    };
-    let data = match controls::parse_submission(
-        &control,
-        form.get("v").map(String::as_str),
-        form.get("data").map(String::as_str),
-    ) {
-        Ok(d) => d,
-        Err(e) => return bad(e).await,
-    };
-    // A control exists only for `domain.name` actions, so the split cannot fail.
-    let (domain, name) = action.split_once('.').unwrap_or((action, ""));
-    let call = ActionCall {
-        domain: domain.to_owned(),
-        name: name.to_owned(),
-        target: vec![st.entity_id.clone()],
-        data,
-    };
-    match state.hub.call(call).await {
-        Ok(_) => Redirect::to(&format!(
-            "/ui/entities/{}?done={}",
-            percent_encode(&entity_id),
-            percent_encode(action)
-        ))
-        .into_response(),
-        Err(e) => {
-            entity_page(
-                &state,
-                &session,
-                &entity_id,
-                &history::Params::default(),
-                hub_error_status(&e),
-                None,
-                Some(e.to_string()),
-            )
-            .await
+    let toggle = controls::quick_toggle(s, &actions)
+        .map(|t| json!({ "action": t.action, "label": t.label, "on": t.on }));
+    json!({
+        "id": s.entity_id.as_str(),
+        "name": display_name(s),
+        "state": s.state,
+        "label": state_label(s),
+        "changed": local(s.last_changed),
+        "changed_utc": utc(s.last_changed),
+        "unavailable": s.state == "unavailable" || s.state == "unknown",
+        "toggle": toggle,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lar_plugin_api::{Attributes, EntityId, State as EntityState};
+
+    fn entity(id: &str, state: &str, name: Option<Value>) -> EntityState {
+        let mut attributes = Attributes::new();
+        if let Some(n) = name {
+            attributes.insert("friendly_name".into(), n);
+        }
+        let t: jiff::Timestamp = "2026-01-02T03:04:05Z".parse().unwrap();
+        EntityState {
+            entity_id: EntityId::new(id).unwrap(),
+            state: state.into(),
+            attributes,
+            last_changed: t,
+            last_updated: t,
+        }
+    }
+
+    #[test]
+    fn display_name_uses_a_string_friendly_name() {
+        let s = entity("switch.heater", "on", Some(json!("Living room heater")));
+        assert_eq!(display_name(&s), "Living room heater");
+    }
+
+    #[cfg(feature = "testing")]
+    #[test]
+    fn entity_row_has_every_field_of_the_contract() {
+        use std::sync::Arc;
+
+        let hub = Arc::new(crate::testing::FakeHub::new());
+        let api = ApiState {
+            hub,
+            auth: crate::auth::Auth::new(Arc::new(lar_core::MemoryKv::default()), "t".into()),
+        };
+        let row = entity_row(
+            &api,
+            &entity("switch.heater", "on", Some(json!("Heater <b>"))),
+        );
+        assert_eq!(row["id"], "switch.heater");
+        assert_eq!(row["name"], "Heater <b>");
+        assert_eq!(row["state"], "on");
+        assert_eq!(row["label"], "on");
+        assert_eq!(row["changed_utc"], "2026-01-02T03:04:05Z");
+        assert!(row["changed"].as_str().is_some_and(|c| !c.is_empty()));
+        assert_eq!(row["unavailable"], false);
+        assert!(row["toggle"].is_null());
+        let gone = entity_row(&api, &entity("switch.heater", "unavailable", None));
+        assert_eq!(gone["unavailable"], true);
+        assert_eq!(gone["name"], "switch.heater");
+    }
+
+    #[test]
+    fn display_name_falls_back_to_the_id() {
+        for name in [None, Some(json!("")), Some(json!(7)), Some(json!(null))] {
+            let s = entity("switch.heater", "on", name);
+            assert_eq!(display_name(&s), "switch.heater");
         }
     }
 }

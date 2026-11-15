@@ -3,17 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% block head %}{% endblock %}
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="/ui/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/ui/icon.png">
+{% block head %}{% endblock %}{% block refresh %}{% endblock %}
 <title>{% block fulltitle %}Lar: {% block title %}{% endblock %}{% endblock %}</title>
 <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
 <nav>
 <strong>Lar</strong>
-<a href="/ui/">Status</a>
-{% if alarm_nav %}<a href="/ui/alarm">Alarm</a>
-{% endif %}<form method="post" action="/logout"><button type="submit">Sign out</button></form>
+<a href="/ui/"{% if nav == "home" %} aria-current="page"{% endif %}>Home</a>
+{% if alarm_nav %}<a href="/ui/alarm"{% if nav == "alarm" %} aria-current="page"{% endif %}>Alarm</a>
+{% endif %}{% if presence_nav %}<a href="/ui/presence"{% if nav == "presence" %} aria-current="page"{% endif %}>Who's home</a>
+{% endif %}<a href="/ui/system"{% if nav == "system" %} aria-current="page"{% endif %}>System</a>
+<form method="post" action="/logout"><button type="submit">Sign out</button></form>
 </nav>
 {% block body %}{% endblock %}
+<script src="/ui/app.js" defer></script>
 </body>
 </html>

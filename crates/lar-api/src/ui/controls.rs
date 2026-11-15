@@ -127,6 +127,22 @@ fn num(state: &State, key: &str) -> Option<f64> {
     state.attributes.get(key).and_then(Value::as_f64)
 }
 
+/// A one-tap on/off button for the entity list (D117).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toggle {
+    /// The action to call, such as `switch.turn_off`.
+    pub action: String,
+    /// "Turn on" or "Turn off".
+    pub label: &'static str,
+    /// Whether the entity is on now.
+    pub on: bool,
+}
+
+/// A one-tap on/off button for the entity list, or `None`. Stub: card QC writes the body.
+pub fn quick_toggle(_s: &State, _actions: &[String]) -> Option<Toggle> {
+    None
+}
+
 /// Builds the controls of `state`'s entity from the actions its owner registered. Only actions
 /// in the entity's own domain count; a select or number whose attributes are missing falls back
 /// to the JSON textarea so the action stays reachable.

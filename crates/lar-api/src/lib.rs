@@ -54,15 +54,21 @@ pub fn router(state: ApiState) -> Router {
         .merge(history::routes());
     #[cfg(feature = "ui")]
     let protected = protected.merge(ui::routes());
+    // The stylesheet, script, icon and manifest hold nothing private (D122), so they sit outside
+    // the auth layer.
+    #[cfg(feature = "ui")]
+    let public_ui = ui::assets::routes();
     let protected = protected.route_layer(axum::middleware::from_fn_with_state(
         state.clone(),
         auth::require_auth,
     ));
-    Router::new()
+    let app = Router::new()
         .route("/api/", get(api_root))
         .route("/", get(|| async { Redirect::to("/ui/") }))
-        .merge(auth::routes())
-        .merge(protected)
+        .merge(auth::routes());
+    #[cfg(feature = "ui")]
+    let app = app.merge(public_ui);
+    app.merge(protected)
         .fallback(states::not_found)
         .with_state(state)
 }
