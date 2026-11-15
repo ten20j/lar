@@ -1,0 +1,27 @@
+id: alarm_armed
+alias: Alarm armed
+description: >-
+  A quiet push when the alarm becomes armed (Phase 7, D108). When a door was open at that moment
+  and is skipped until it closes (D100), the push is louder and names the door, because somebody
+  must close it.
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.security
+    from: [disarmed, arming]
+    to: [armed_home, armed_away, armed_night]
+actions:
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: >-
+        {{ '🔒 Armed ' ~ trigger.to_state.attributes.mode }}
+      message: >-
+        {%- set a = trigger.to_state.attributes -%}
+        Armed {{ a.mode }} ({{ a.changed_by or 'unknown' }}).
+        {%- if a.bypassed | length > 0 %}
+        {{ a.bypassed | join(', ') }} {{ 'is' if a.bypassed | length == 1 else 'are' }} open and not
+        watched until closed. Close it so the whole house is protected.
+        {%- endif -%}
+      priority: "{{ 4 if trigger.to_state.attributes.bypassed | length > 0 else 2 }}"
+      tags: [lock]
+mode: queued

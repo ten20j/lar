@@ -1,0 +1,11 @@
+# The alarm for CI (Phase 7): one door, the Front door that mock-zwave serves (see zwave.yaml).
+# Same shape as dev/live-config/plugins/alarm.yaml, so the footprint job runs the real code.
+# No automations here, so nothing arms, and nothing makes a sound.
+name: Security
+modes:
+  away: {exit_delay_secs: 60, entry_delay_secs: 60}
+  home: {}
+trigger_mins: 30
+open_sensors: bypass
+sensors:
+  - {entity: binary_sensor.front_door, tamper: binary_sensor.front_door_tamper}

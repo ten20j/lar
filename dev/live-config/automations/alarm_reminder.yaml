@@ -1,0 +1,22 @@
+id: alarm_reminder
+alias: Alarm reminder when everyone leaves
+description: >-
+  When the last adult leaves and the alarm is off, send a reminder (Phase 7, D95). Lar never arms
+  away by itself.
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.adult_home
+    to: "off"
+conditions:
+  - condition: state
+    entity_id: alarm_control_panel.security
+    state: disarmed
+actions:
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: "🔓 The alarm is off"
+      message: "Nobody is home and the alarm is off. Arm it from the Lar alarm page if you want it on."
+      priority: 3
+      tags: [unlock]
+mode: single

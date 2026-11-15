@@ -1,0 +1,34 @@
+id: alarm_stop
+alias: Alarm stop
+description: >-
+  Silence the HomePods when the alarm is disarmed, or when the trigger time ends and the panel
+  goes back to armed (Phase 7, D108). Each step carries on after an error, so a speaker that is
+  down never stops the push. After a panic from `disarmed` that runs out its time, the push
+  says "disarmed" too, with the name of whoever pressed the panic button.
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.security
+    from: [triggered, pending]
+    to: disarmed
+  - trigger: state
+    entity_id: alarm_control_panel.security
+    from: triggered
+    to: [armed_home, armed_away, armed_night]
+actions:
+  - action: script.homepod_siren_stop
+    continue_on_error: true
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: >-
+        {{ '🔕 Alarm disarmed' if trigger.to_state.state == 'disarmed' else '🔕 Siren stopped' }}
+      message: >-
+        {%- set a = trigger.to_state.attributes -%}
+        {%- if trigger.to_state.state == 'disarmed' -%}
+        Alarm disarmed by {{ a.changed_by or 'someone' }}.
+        {%- else -%}
+        Siren stopped after the trigger time; still armed {{ a.mode }}.
+        {%- endif -%}
+      priority: 3
+      tags: [mute]
+mode: queued

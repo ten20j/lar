@@ -1,0 +1,48 @@
+id: alarm_auto_arm
+alias: Alarm auto-arm at midnight
+description: >-
+  At 00:00, arm the alarm in home mode (Phase 7, D107), but only when it is off. The auto-arm
+  switch on the alarm page turns this off for a night. When nobody is home it does not arm, and
+  says so. When Lar cannot tell whether anyone is home (the Deco is down), it arms: the alarm
+  fails toward protecting the house. To turn it off, set `enabled: false` on the trigger.
+triggers:
+  - trigger: time
+    at: "00:00:00"
+    enabled: true
+conditions:
+  - condition: state
+    entity_id: alarm_control_panel.security
+    state: disarmed
+actions:
+  - if:
+      - condition: state
+        entity_id: switch.security_auto_arm
+        state: "off"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "🔓 Auto-arm is off"
+          message: "Auto-arm is off, so the alarm stays off tonight."
+          priority: 2
+          tags: [unlock]
+      - stop: "Auto-arm is off"
+  - if:
+      - condition: state
+        entity_id: binary_sensor.adult_home
+        state: "off"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "🔓 The alarm stays off"
+          message: "Nobody is home, so the alarm was not armed."
+          priority: 3
+          tags: [unlock]
+      - stop: "Nobody is home"
+  - action: alarm_control_panel.alarm_arm_home
+    target:
+      entity_id: alarm_control_panel.security
+    data:
+      changed_by: auto-arm
+mode: single

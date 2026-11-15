@@ -337,3 +337,26 @@ This one run covers the live measurement that Phase 4 (§11 step 7), Phase 5 (wa
 
 **Baselines unchanged.** `budgets.toml` compares the CI workload with mocks; this live run is not like for like and doesn't move a baseline.
 
+## Phase 7: the alarm plugin, web sessions, the alarm page and the start trigger
+
+*Measured 2026-11-15 03:40-04:20 UTC (2026-11-14 evening PST) on the same Mac mini, `release` profile, default features (now with `alarm`), commit f868052 plus the card E files. The live service kept running (pid 20141) and was not touched. The workload is `dev/ci-config` (now with `plugins/alarm.yaml`, one door) against the CI mocks (`mock-ntfy`, `mock-cloud`, `mock-dyson`, `mock-deco`, `mock-zwave` with chatter, one `mock-airplay`), with the API moved to port 18124 on a scratch copy. The machine was quiet apart from the live service. Raw results: [`results/phase7/`](results/phase7/).*
+
+| Metric | Phase 7 | Phase 6 baseline | Ceiling or target | Verdict |
+|---|---|---|---|---|
+| Binary size, stripped | **7,304,800 B (7.30 MB)** | 7,071,888 B | ≤ 15 MB; ratchet +3 % | Under the ceiling; **+232,912 B (+3.29 %): over the 3 % ratchet. Not raised: the orchestrator decides with Jim** |
+| Idle RSS p50 / max / last (10 min), with `alarm` | **14.11 / 14.14 / 14.14 MB** | 13.34 MB (Phase 5 workload) | ≤ 20 MB; ratchet +3 % | Under the ceiling; **+5.8 % against the stored baseline, which has no AirPlay (see below). Not raised** |
+| Idle RSS p50 / max / last, without `alarm.yaml` (same binary) | 13.99 / 13.99 / 12.06 MB | | | The plugin adds about 0.12 MB of RSS p50 (D113: under 0.2 MB) |
+| Physical footprint, with / without `alarm` | 4.95 / 4.57 MB | | n/a | +0.38 MB |
+| Idle CPU | 0.015 % of one core | 0.000 % | < 0.5 % | Under |
+| Threads | 3 | 3 | n/a | No extra thread |
+| Graceful shutdown | 18 ms | 17 ms | n/a | |
+| Startup to READY p50 / p95 (20 runs) | **1,024 / 3,096 ms** | 7 / 11 ms | < 1 s | **Over, but not the alarm**: see below |
+
+**Size.** `cargo bloat --crates` (beside the size result) shows `lar_plugin_alarm` at 96.9 KiB of `.text`, inside D113's 100 KB target for the plugin. The other growth in the binary comes from the cards around it: `lar_api` +6.7 KiB (the alarm page and the persistent sessions), `lar_core` +2.1 KiB (`Ctx::state` and `subscribe`), `lar_automation` +1.8 KiB (the start trigger), `lar_config` +0.8 KiB, `std` +8.2 KiB and the unnamed part +15.4 KiB (serde and generic code for the new types). The `lar` CLI's alarm commands are in the unnamed part. Together this is +3.29 %, so the size ratchet is not met. `budgets.toml` is unchanged.
+
+**Memory.** The stored RSS baseline (13,336,576 B) is from Phase 5's workload, which had no AirPlay speaker. Phase 6 found that the AirPlay plugin alone adds about 1.2 MB of RSS p50 and did not move the baseline. A run of the same binary without `alarm.yaml` gives 13.99 MB, so almost all of the +5.8 % is AirPlay, and the alarm's own share is 0.12 MB (+0.9 %). The ceiling (20 MB) is not close on this workload. The live peak was 17.84 MB on 2026-11-13; add the alarm's 0.12 MB to that.
+
+**Startup.** READY took about 1 s at p50 on this machine with this workload. It is not the alarm: the same run with `alarm.yaml` removed gives 1,027 ms, and with `plugins/zwave.yaml` also removed it gives 13 ms. So the `zwave` plugin against `mock-zwave` is what takes the second (its setup talks to the fake stick). Phase 5 measured 11 ms with the same plugin, so something in that exchange changed since then (the mock's `--chatter`, the pseudo-terminal, or the plugin's own setup). That is outside card E's files and is reported as an open question for the orchestrator. The CI footprint job on Linux will show whether it appears there.
+
+**Decision needed (orchestrator with Jim):** whether to raise the size baseline (7,071,888 to 7,304,800 B) and the RSS baseline (13,336,576 to 14,106,624 B), as in Phases 4 to 6, or to look for cuts. The alarm plugin itself meets its 100 KB and 0.2 MB targets.
+

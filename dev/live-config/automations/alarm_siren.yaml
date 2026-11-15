@@ -1,0 +1,53 @@
+id: alarm_siren
+alias: Alarm siren
+description: >-
+  When the alarm goes off (the panel becomes `triggered`), play the siren on the HomePods and
+  push an urgent ntfy message that names the door (Phase 7, D108). The siren also starts again
+  after Lar restarts while the panel is still triggered, because a restart must never silence a
+  real alarm (D104). The push is sent only for the new alarm, not again after a restart.
+  alarm_stop.yaml silences the HomePods. To turn the siren off (for a drill without sound), set
+  `enabled: false` on both triggers.
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.security
+    to: triggered
+    enabled: true
+  - trigger: homeassistant
+    event: start
+    enabled: true
+conditions:
+  - condition: state
+    entity_id: alarm_control_panel.security
+    state: triggered
+actions:
+  # The siren first: it must not wait for the network round trip to ntfy.
+  - action: script.homepod_siren
+    continue_on_error: true
+  - if:
+      - condition: template
+        value_template: "{{ trigger.platform == 'state' }}"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: >-
+            {%- set a = trigger.to_state.attributes -%}
+            {%- if a.triggered_by == 'panic' -%}
+            🚨 Alarm: panic button
+            {%- elif '_tamper' in a.triggered_by -%}
+            🚨 Tamper: {{ a.triggered_by_name | replace(' tamper', '') }}
+            {%- else -%}
+            🚨 Intruder: {{ a.triggered_by_name }}
+            {%- endif -%}
+          message: >-
+            {%- set a = trigger.to_state.attributes -%}
+            The alarm went off at {{ now().strftime('%-I:%M %p') }}.
+            {% if a.open_sensors | length > 0 -%}
+            Open now: {{ a.open_sensors | join(', ') }}.
+            {%- else -%}
+            No door reads open now.
+            {%- endif %}
+            The HomePods are playing the siren. Disarm on the Lar alarm page to stop it.
+          priority: 5
+          tags: [rotating_light]
+mode: single

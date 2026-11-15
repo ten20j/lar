@@ -1,0 +1,22 @@
+# The security alarm (Phase 7). It watches the five door sensors from plugins/zwave.yaml.
+# The plugin only keeps the panel's state, delays and sensors. Everything it does to the house
+# (the siren, the pushes, the midnight auto-arm) is in automations/alarm_*.yaml. See docs/alarm.md.
+#
+# Jim confirmed on 2026-11-14 (D114): every door in both modes, with its tamper switch, no
+# entry delay in home mode, and no leak or freeze sensor in the alarm.
+#
+# If you add or rename a door in zwave.yaml, change this list. The entity ids are
+# binary_sensor.<name as a slug>, and the tamper is binary_sensor.<name as a slug>_tamper.
+name: Security
+modes:
+  away: {exit_delay_secs: 60, entry_delay_secs: 60}
+  home: {}
+trigger_mins: 30
+# A door that is open when the alarm arms is skipped until it closes, and a push says so.
+open_sensors: bypass
+sensors:
+  - {entity: binary_sensor.front_door, tamper: binary_sensor.front_door_tamper}
+  - {entity: binary_sensor.garage_side_door, tamper: binary_sensor.garage_side_door_tamper}
+  - {entity: binary_sensor.garage_front_door, tamper: binary_sensor.garage_front_door_tamper}
+  - {entity: binary_sensor.master_sliding_door, tamper: binary_sensor.master_sliding_door_tamper}
+  - {entity: binary_sensor.family_sliding_door, tamper: binary_sensor.family_sliding_door_tamper}

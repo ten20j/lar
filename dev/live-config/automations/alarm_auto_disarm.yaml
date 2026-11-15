@@ -1,0 +1,20 @@
+id: alarm_auto_disarm
+alias: Alarm auto-disarm at 4 AM
+description: >-
+  At 04:00, disarm the alarm when it is armed in home or night mode (Phase 7, D107). It never
+  disarms away mode (the house stays armed on a trip), an entry delay, or a triggered alarm (a
+  real alarm keeps going).
+triggers:
+  - trigger: time
+    at: "04:00:00"
+conditions:
+  - condition: state
+    entity_id: alarm_control_panel.security
+    state: [armed_home, armed_night]
+actions:
+  - action: alarm_control_panel.alarm_disarm
+    target:
+      entity_id: alarm_control_panel.security
+    data:
+      changed_by: auto-disarm
+mode: single

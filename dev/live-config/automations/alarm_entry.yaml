@@ -1,0 +1,21 @@
+id: alarm_entry
+alias: Alarm entry delay
+description: >-
+  Tell the phones to disarm when a door opens in away mode and the entry delay starts (Phase 7,
+  D108). The panel's `triggered_by_name` names the door, and `until` is when the siren starts.
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.security
+    to: pending
+actions:
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: "🚪 {{ trigger.to_state.attributes.triggered_by_name }} opened"
+      message: >-
+        {{ trigger.to_state.attributes.triggered_by_name }} opened.
+        Disarm within {{ (as_timestamp(trigger.to_state.attributes.until) - as_timestamp(now())) | round | int }} s
+        on the Lar alarm page, or the siren starts.
+      priority: 4
+      tags: [warning]
+mode: queued

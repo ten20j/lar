@@ -1,0 +1,63 @@
+id: alarm_problems
+alias: Alarm problems
+description: >-
+  Push when the alarm has a problem (Phase 7, D102, D104, D108): an arm that failed, a door that
+  stops reporting while the alarm is armed, or an entry delay that ended while Lar was down.
+  A door that reports nothing never triggers the siren, so this push is the only warning.
+triggers:
+  - trigger: state
+    id: arm_failed
+    entity_id: alarm_control_panel.security
+    attribute: last_arm_failure
+  - trigger: state
+    id: quiet
+    entity_id: alarm_control_panel.security
+    attribute: unavailable_sensors
+  - trigger: state
+    id: missed
+    entity_id: alarm_control_panel.security
+    attribute: last_event
+    to: missed_entry
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'arm_failed' and trigger.to_state.attributes.last_arm_failure }}"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "⚠️ The alarm did not arm"
+          message: "{{ trigger.to_state.attributes.last_arm_failure }}"
+          priority: 4
+          tags: [warning]
+  - if:
+      - condition: template
+        value_template: >-
+          {{ trigger.id == 'quiet'
+             and trigger.to_state.state.startswith('armed')
+             and trigger.to_state.attributes.unavailable_sensors | length > 0 }}
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "⚠️ A door is not reporting"
+          message: >-
+            {{ trigger.to_state.attributes.unavailable_sensors | join(', ') }}
+            stopped reporting, so the alarm is not watching it. Check its battery, or the Z-Wave stick.
+          priority: 4
+          tags: [warning]
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'missed' }}"
+    then:
+      - action: notify.ntfy
+        continue_on_error: true
+        data:
+          title: "⚠️ A door opened while Lar was down"
+          message: >-
+            Lar restarted after an entry delay had ended, and the alarm went back to armed
+            without sounding. {{ trigger.to_state.attributes.triggered_by_name or 'A door' }} opened
+            first. Check the house.
+          priority: 4
+          tags: [warning]
+mode: queued

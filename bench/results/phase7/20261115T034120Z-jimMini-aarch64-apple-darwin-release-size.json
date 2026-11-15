@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "kind": "size",
+  "git": {
+    "rev": "f868052",
+    "dirty": true
+  },
+  "date": "2026-11-15T03:41:20Z",
+  "host": {
+    "name": "jimMini",
+    "os": "macOS 27.2.1",
+    "arch": "aarch64",
+    "model": null,
+    "mem_bytes": null
+  },
+  "build": {
+    "target": "aarch64-apple-darwin",
+    "profile": "release",
+    "features": [
+      "store-sqlite",
+      "airplay",
+      "alarm",
+      "home_connect",
+      "lg_thinq",
+      "pushover",
+      "ntfy",
+      "dyson",
+      "deco",
+      "zwave",
+      "ui",
+      "history"
+    ],
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "size": {
+    "stripped_bytes": 7304800
+  }
+}
