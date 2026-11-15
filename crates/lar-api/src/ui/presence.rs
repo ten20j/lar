@@ -206,29 +206,6 @@ pub(super) fn view(
     })
 }
 
-/// The status page line: the names of the people at home, "nobody", or "unknown" when no tracker
-/// has a known state. `None` when nobody is tracked at all.
-pub(super) fn home_line(states: &[Arc<EntityState>]) -> Option<String> {
-    let trackers: Vec<&Arc<EntityState>> = states
-        .iter()
-        .filter(|s| s.entity_id.as_str().starts_with("device_tracker."))
-        .collect();
-    if trackers.is_empty() {
-        return None;
-    }
-    let mut home: Vec<String> = trackers
-        .iter()
-        .filter(|s| s.state == "home")
-        .map(|s| tracker_name(s))
-        .collect();
-    home.sort_by_key(|n| n.to_lowercase());
-    if !home.is_empty() {
-        return Some(home.join(", "));
-    }
-    let known = trackers.iter().any(|s| s.state == "not_home");
-    Some(if known { "nobody" } else { "unknown" }.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -904,7 +904,6 @@ pub(crate) fn entity_owner(state: &ApiState, entity_id: &str) -> Option<PluginIn
 }
 
 /// What to call an entity: its `friendly_name` attribute when it is a non-empty string, else its id.
-#[allow(dead_code)] // HM, SY and QC use it.
 pub(crate) fn display_name(s: &lar_plugin_api::State) -> String {
     match s.attributes.get("friendly_name").and_then(Value::as_str) {
         Some(name) if !name.is_empty() => name.to_owned(),
@@ -915,7 +914,6 @@ pub(crate) fn display_name(s: &lar_plugin_api::State) -> String {
 /// The entity as the list row template value (used by HM for problems and SY for the list):
 /// `{id, name, state, label, changed, changed_utc, unavailable, toggle}`. `toggle` is
 /// `{action, label, on}` or null (D117).
-#[allow(dead_code)] // HM and SY use it.
 pub(crate) fn entity_row(state: &ApiState, s: &lar_plugin_api::State) -> Value {
     let actions = entity_owner(state, s.entity_id.as_str())
         .map(|p| p.actions)

@@ -198,7 +198,9 @@ fn the_script_is_small_and_never_assigns_inner_html() {
     // `replaceWith` on nodes of a parsed same-origin page, so no `innerHTML =` exists at all.
     assert!(!APP_JS.contains("innerHTML ="), "no innerHTML assignment");
     assert!(!APP_JS.contains("innerHTML="));
-    assert!(!APP_JS.contains("outerHTML"));
+    // outerHTML is only read (to tell whether a region changed), never assigned.
+    assert!(!APP_JS.contains("outerHTML ="));
+    assert!(!APP_JS.contains("outerHTML="));
     assert!(!APP_JS.contains("insertAdjacentHTML"));
     assert!(APP_JS.contains(r#""use strict""#));
     assert!(APP_JS.contains("X-Lar-Live"));
