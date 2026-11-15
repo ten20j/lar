@@ -12,15 +12,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Request, State};
-use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::post;
 use lar_core::Kv;
 use ring::rand::{SecureRandom, SystemRandom};
-use ring::{hmac, pbkdf2};
-use tokio::time::Instant;
+use ring::{digest, hmac, pbkdf2};
+use tokio::sync::OnceCell;
 
 use crate::ApiState;
 
@@ -33,22 +33,45 @@ const ITERATIONS: NonZeroU32 = match NonZeroU32::new(600_000) {
 };
 /// The session cookie's name.
 const SESSION_COOKIE: &str = "lar_session";
-/// How long a session lives (30 days).
+/// Where the sessions are stored: a JSON map from the SHA-256 digest of each session id to its
+/// entry (D110). `lar.db` is world-readable, so the raw id never goes in it.
+const SESSIONS_KEY: &str = "web_sessions";
+/// How long a session lives (90 days), in seconds.
+const SESSION_TTL_SECS: i64 = 90 * 24 * 3600;
+/// A session with less time left than this (45 days) is renewed when used.
+const RENEW_BELOW_SECS: i64 = 45 * 24 * 3600;
+/// The most sessions kept; a login past this drops the oldest.
 #[cfg(feature = "ui")]
-const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+const MAX_SESSIONS: usize = 32;
 /// The shortest password accepted.
 const MIN_PASSWORD_CHARS: usize = 8;
 
+/// The wall clock, as a function so that tests can replace it.
+pub type Clock = Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>;
+
+/// One stored session. Times are Unix seconds, so that they survive a restart.
 struct SessionEntry {
     csrf: String,
-    expires: Instant,
+    expires: i64,
+    created: i64,
+}
+
+/// A request that passed [`Auth::authenticate`].
+struct Authenticated {
+    session: Session,
+    /// The session id, set when the session was just renewed and needs a fresh cookie.
+    renewed_id: Option<String>,
 }
 
 /// Password hash, session table, login throttle and the API token.
 pub struct Auth {
     kv: Arc<dyn Kv>,
     api_token: String,
+    /// Keyed by the SHA-256 digest of the session id (64 lowercase hex characters).
     sessions: Mutex<HashMap<String, SessionEntry>>,
+    /// Filled from kv on first use, because `new` is not async.
+    loaded: OnceCell<()>,
+    clock: Clock,
     /// Set while the first password is being hashed, so two setups can't race.
     #[cfg(feature = "ui")]
     setup_claimed: std::sync::atomic::AtomicBool,
@@ -67,10 +90,18 @@ impl std::fmt::Debug for Auth {
 impl Auth {
     /// `kv` holds the password hash (`lar/ui_password`); `api_token` is what the CLI sends.
     pub fn new(kv: Arc<dyn Kv>, api_token: String) -> Arc<Self> {
+        Self::with_clock(kv, api_token, Arc::new(jiff::Timestamp::now))
+    }
+
+    /// Like [`Auth::new`] with a replaceable wall clock; for tests of session expiry.
+    #[doc(hidden)]
+    pub fn with_clock(kv: Arc<dyn Kv>, api_token: String, clock: Clock) -> Arc<Self> {
         Arc::new(Self {
             kv,
             api_token,
             sessions: Mutex::new(HashMap::new()),
+            loaded: OnceCell::new(),
+            clock,
             #[cfg(feature = "ui")]
             setup_claimed: std::sync::atomic::AtomicBool::new(false),
             #[cfg(feature = "ui")]
@@ -95,12 +126,61 @@ impl Auth {
     /// the reason for the change.
     async fn store_password(&self, password: &str) -> Result<(), ()> {
         let hash = hash_password(password.to_owned()).await.ok_or(())?;
+        // Load first, so that a later lazy load can't bring the old sessions back.
+        self.ensure_loaded().await.map_err(|_| ())?;
         self.kv.put(PASSWORD_KEY, hash.into_bytes());
-        self.sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        if !sessions.is_empty() {
+            sessions.clear();
+            self.persist(&sessions);
+        }
         Ok(())
+    }
+
+    fn now_secs(&self) -> i64 {
+        (self.clock)().as_second()
+    }
+
+    /// Reads `web_sessions` from kv once. A read error leaves it unloaded, so the next request
+    /// tries again (and meanwhile nobody is let in by cookie); a value that doesn't parse
+    /// counts as no sessions.
+    async fn ensure_loaded(&self) -> Result<(), lar_core::KvError> {
+        self.loaded
+            .get_or_try_init(|| async {
+                let bytes = self.kv.get(SESSIONS_KEY).await?;
+                let map = match bytes.map(|b| parse_sessions(&b)) {
+                    None => HashMap::new(),
+                    Some(Some(map)) => map,
+                    Some(None) => {
+                        // Never quote the value: it holds the sessions' CSRF tokens.
+                        tracing::warn!(
+                            "the stored web sessions cannot be read; starting with none"
+                        );
+                        HashMap::new()
+                    }
+                };
+                *self.sessions.lock().unwrap_or_else(PoisonError::into_inner) = map;
+                Ok(())
+            })
+            .await
+            .map(|_| ())
+    }
+
+    /// Writes the whole table through to kv.
+    fn persist(&self, sessions: &HashMap<String, SessionEntry>) {
+        let map: serde_json::Map<String, serde_json::Value> = sessions
+            .iter()
+            .map(|(digest, e)| {
+                (
+                    digest.clone(),
+                    serde_json::json!({"csrf": e.csrf, "expires": e.expires, "created": e.created}),
+                )
+            })
+            .collect();
+        match serde_json::to_vec(&map) {
+            Ok(bytes) => self.kv.put(SESSIONS_KEY, bytes),
+            Err(e) => tracing::error!(error = %e, "cannot serialize the web sessions"),
+        }
     }
 
     fn token_matches(&self, headers: &HeaderMap) -> bool {
@@ -115,59 +195,124 @@ impl Auth {
             && ct_eq(token.trim().as_bytes(), self.api_token.as_bytes())
     }
 
-    fn session_for_cookie(&self, headers: &HeaderMap) -> Option<Session> {
+    async fn session_for_cookie(&self, headers: &HeaderMap) -> Option<Authenticated> {
         let id = cookie_value(headers, SESSION_COOKIE)?;
+        self.ensure_loaded().await.ok()?;
+        let key = session_digest(id);
+        let now = self.now_secs();
         let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        match sessions.get(id) {
-            Some(entry) if entry.expires > Instant::now() => Some(Session {
-                csrf: entry.csrf.clone(),
-                via_token: false,
-            }),
-            Some(_) => {
-                sessions.remove(id);
-                None
-            }
-            None => None,
+        let entry = sessions.get_mut(&key)?;
+        if entry.expires <= now {
+            sessions.remove(&key);
+            self.persist(&sessions);
+            return None;
         }
+        let mut renewed_id = None;
+        if entry.expires - now < RENEW_BELOW_SECS {
+            entry.expires = now + SESSION_TTL_SECS;
+            renewed_id = Some(id.to_owned());
+        }
+        let session = Session {
+            csrf: entry.csrf.clone(),
+            via_token: false,
+        };
+        if renewed_id.is_some() {
+            self.persist(&sessions);
+        }
+        Some(Authenticated {
+            session,
+            renewed_id,
+        })
     }
 
-    fn authenticate(&self, headers: &HeaderMap) -> Option<Session> {
+    async fn authenticate(&self, headers: &HeaderMap) -> Option<Authenticated> {
         if self.token_matches(headers) {
-            return Some(Session {
-                csrf: String::new(),
-                via_token: true,
+            return Some(Authenticated {
+                session: Session {
+                    csrf: String::new(),
+                    via_token: true,
+                },
+                renewed_id: None,
             });
         }
-        self.session_for_cookie(headers)
+        self.session_for_cookie(headers).await
     }
 
     /// Starts a session; returns its cookie id.
     #[cfg(feature = "ui")]
-    fn create_session(&self) -> Option<String> {
+    async fn create_session(&self) -> Option<String> {
         let id = random_hex(32)?;
         let csrf = random_hex(16)?;
-        let now = Instant::now();
+        self.ensure_loaded().await.ok()?;
+        let now = self.now_secs();
         let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         sessions.retain(|_, s| s.expires > now);
+        while sessions.len() >= MAX_SESSIONS {
+            // Ties on `created` (two logins in one second) fall back to the digest, so the
+            // choice is at least deterministic.
+            let oldest = sessions
+                .iter()
+                .min_by(|a, b| (a.1.created, a.0).cmp(&(b.1.created, b.0)))
+                .map(|(k, _)| k.clone())?;
+            sessions.remove(&oldest);
+        }
         sessions.insert(
-            id.clone(),
+            session_digest(&id),
             SessionEntry {
                 csrf,
-                expires: now + SESSION_TTL,
+                expires: now + SESSION_TTL_SECS,
+                created: now,
             },
         );
+        self.persist(&sessions);
         Some(id)
     }
 
     #[cfg(feature = "ui")]
-    fn end_session(&self, headers: &HeaderMap) {
-        if let Some(id) = cookie_value(headers, SESSION_COOKIE) {
-            self.sessions
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(id);
+    async fn end_session(&self, headers: &HeaderMap) {
+        let Some(id) = cookie_value(headers, SESSION_COOKIE) else {
+            return;
+        };
+        if self.ensure_loaded().await.is_err() {
+            return;
+        }
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        if sessions.remove(&session_digest(id)).is_some() {
+            self.persist(&sessions);
         }
     }
+}
+
+/// The SHA-256 digest of a session id as 64 lowercase hex characters: the key it is stored under.
+fn session_digest(id: &str) -> String {
+    hex(digest::digest(&digest::SHA256, id.as_bytes()).as_ref())
+}
+
+/// Parses the stored table; `None` when the value isn't a JSON object of well-formed entries.
+fn parse_sessions(bytes: &[u8]) -> Option<HashMap<String, SessionEntry>> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let mut out = HashMap::new();
+    for (key, v) in value.as_object()? {
+        let valid_key =
+            key.len() == 64 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !valid_key {
+            return None;
+        }
+        out.insert(
+            key.clone(),
+            SessionEntry {
+                csrf: v.get("csrf")?.as_str()?.to_owned(),
+                expires: v.get("expires")?.as_i64()?,
+                created: v.get("created")?.as_i64()?,
+            },
+        );
+    }
+    Some(out)
+}
+
+/// The `Set-Cookie` value for a session id, with the flags the browser needs.
+fn session_cookie(id: &str) -> String {
+    format!("{SESSION_COOKIE}={id}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL_SECS}")
 }
 
 /// Inserted into request extensions by the auth middleware.
@@ -190,10 +335,19 @@ pub async fn require_auth(
     if origin_mismatch(request.method(), request.headers()) {
         return forbidden();
     }
-    match state.auth.authenticate(request.headers()) {
-        Some(session) => {
+    match state.auth.authenticate(request.headers()).await {
+        Some(Authenticated {
+            session,
+            renewed_id,
+        }) => {
             request.extensions_mut().insert(session);
-            next.run(request).await
+            let mut response = next.run(request).await;
+            if let Some(id) = renewed_id
+                && let Ok(value) = HeaderValue::from_str(&session_cookie(&id))
+            {
+                response.headers_mut().append(SET_COOKIE, value);
+            }
+            response
         }
         None => {
             let uri = request.uri();
@@ -420,7 +574,7 @@ mod pages {
     use tokio::time::{Duration, Instant};
 
     use super::{
-        MIN_PASSWORD_CHARS, SESSION_COOKIE, SESSION_TTL, forbidden, message, origin_mismatch,
+        MIN_PASSWORD_CHARS, SESSION_COOKIE, forbidden, message, origin_mismatch, session_cookie,
         verify_password,
     };
     use crate::ApiState;
@@ -492,13 +646,6 @@ mod pages {
             }
             _ => "/ui/".to_owned(),
         }
-    }
-
-    fn session_cookie(id: &str) -> String {
-        format!(
-            "{SESSION_COOKIE}={id}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}",
-            SESSION_TTL.as_secs()
-        )
     }
 
     fn clear_cookie() -> String {
@@ -593,7 +740,7 @@ mod pages {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&peer.ip());
-        let Some(id) = state.auth.create_session() else {
+        let Some(id) = state.auth.create_session().await else {
             return server_error();
         };
         tracing::info!(peer = %peer.ip(), "UI login");
@@ -605,7 +752,7 @@ mod pages {
         if origin_mismatch(&axum::http::Method::POST, &headers) {
             return forbidden();
         }
-        state.auth.end_session(&headers);
+        state.auth.end_session(&headers).await;
         ([(SET_COOKIE, clear_cookie())], Redirect::to("/login")).into_response()
     }
 
@@ -654,7 +801,7 @@ mod pages {
             state.auth.setup_claimed.store(false, Ordering::Release);
             return server_error();
         }
-        let Some(id) = state.auth.create_session() else {
+        let Some(id) = state.auth.create_session().await else {
             return server_error();
         };
         tracing::info!("UI password set");
