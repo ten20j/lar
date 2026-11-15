@@ -86,6 +86,13 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
+    /// Show or control the security alarm of the running hub.
+    Alarm {
+        #[command(subcommand)]
+        action: Option<AlarmAction>,
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Write a plugin's config file from another source; needs no running hub.
     Import {
         #[command(subcommand)]
@@ -216,6 +223,56 @@ pub struct DysonImportArgs {
     pub client: ClientArgs,
 }
 
+/// An alarm mode that `lar alarm arm` accepts.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmMode {
+    /// Someone is home; the doors are watched.
+    Home,
+    /// Nobody is home.
+    Away,
+    /// Everyone is asleep.
+    Night,
+}
+
+/// The two positions of the auto-arm switch.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnOff {
+    /// Switch on.
+    On,
+    /// Switch off.
+    Off,
+}
+
+/// What `lar alarm` does; with none of these it shows the status.
+#[derive(Subcommand, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmAction {
+    /// Show the alarm's state, open doors and the auto-arm switch.
+    Status,
+    /// Arm the alarm in a mode.
+    Arm {
+        /// The mode to arm.
+        #[arg(value_enum)]
+        mode: AlarmMode,
+        /// Arm even if a door is open (the open doors are bypassed).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Disarm the alarm and stop the siren.
+    Disarm,
+    /// Sound the alarm now. This sounds the siren, so it needs --yes.
+    Trigger {
+        /// Confirm that you want the siren to sound.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Turn the nightly automatic arming on or off.
+    AutoArm {
+        /// The new position of the switch.
+        #[arg(value_enum)]
+        state: OnOff,
+    },
+}
+
 /// What `lar service` does.
 #[derive(Subcommand, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceAction {
@@ -271,6 +328,7 @@ fn main() -> ExitCode {
             csv,
             stats,
         ),
+        Command::Alarm { action, client } => cli::alarm(&client, action),
         Command::Import {
             what: ImportCommand::Dyson(args),
         } => import::dyson(&args),
