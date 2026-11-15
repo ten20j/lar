@@ -1,18 +1,45 @@
-:root { --fg:#111; --bg:#fff; --muted:#666; --line:#e4e4e4; --accent:#1f6feb;
+/* Colours live only in the two :root blocks of this file (D121). The light block holds the
+   original colours. The dark block, used when the phone or computer asks for dark mode, redefines
+   every property the light block defines (a test checks this).
+
+   Contrast, computed with the WCAG 2.x formulas (relative luminance and contrast ratio,
+   https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio). AA needs 4.5:1 for text.
+   Light: text --fg #111 on --bg #fff 18.9; --muted 5.7; --accent 4.6; --ok 6.3; --warn 5.9;
+          --bad 7.3; --running 7.8; --ok on --notice-bg 5.6; --warn on --warning-bg 5.4;
+          --bad on --errors-bg 6.3; --running on --running-bg 6.8; --muted on tints 4.9 to 5.2;
+          --disarm-fg #fff on --disarm-bg 5.6.
+   Dark:  --fg #e8e8e8 on --bg #121417 15.1; --muted 7.7; --accent 7.6; --ok 9.5; --warn 10.2;
+          --bad 8.2; --running 8.9; --ok on --notice-bg 7.3; --warn on --warning-bg 8.0;
+          --bad on --errors-bg 7.1; --running on --running-bg 7.1; --muted on tints 6.0 to 6.7;
+          --fg on --button-bg 11.3; --disarm-fg on --disarm-bg 5.6.
+   Chart series against --bg need 3:1 (non-text, WCAG 1.4.11); dark: 6.7 to 9.5. Light series
+   are today's colours; --s1 3.1, --s5 3.05 and --s6 3.25 pass and the rest are above 4.4. */
+:root { color-scheme: light dark; --fg:#111; --bg:#fff; --muted:#666; --line:#e4e4e4; --accent:#1f6feb;
         --ok:#1b6e2d; --warn:#8a5a00; --bad:#b00020; --running:#0b4fa8;
         --notice-bg:#e6f4ea; --warning-bg:#fff4d6; --errors-bg:#fde8ea; --running-bg:#e6f0ff;
-        --button-bg:#f2f2f2; --button-line:#888; --disarm-bg:#c62828; --disarm-line:#8e0000;
+        --button-bg:#f2f2f2; --button-line:#888; --disarm-bg:#c62828; --disarm-line:#8e0000; --disarm-fg:#fff;
         --s0:#1f6feb; --s1:#e8710a; --s2:#1b8a3a; --s3:#8e44ad; --s4:#c0392b; --s5:#16a2b8; --s6:#b8860b; --s7:#6c757d; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg:#e8e8e8; --bg:#121417; --muted:#a3a8b0; --line:#363a42; --accent:#6ea8fe;
+          --ok:#5fd07a; --warn:#f0b840; --bad:#ff8a96; --running:#82b7ff;
+          --notice-bg:#16301f; --warning-bg:#33290d; --errors-bg:#3a171c; --running-bg:#14284a;
+          --button-bg:#2a2d33; --button-line:#8a8f98; --disarm-bg:#c62828; --disarm-line:#ff8a96; --disarm-fg:#fff;
+          --s0:#5b9bff; --s1:#ff9a3c; --s2:#4cc16a; --s3:#c58be0; --s4:#ff7a6b; --s5:#3dc4d9; --s6:#e0b43a; --s7:#9aa3ad; }
+}
 .scroll { overflow-x: auto; }
-body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 0 auto; padding: 0 1rem 3rem; line-height: 1.4; }
-nav { display: flex; gap: 1rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+body { font-family: system-ui, sans-serif; font-size: 1rem; color: var(--fg); background: var(--bg); max-width: 52rem; margin: 0 auto; padding: 0 1rem 3rem; line-height: 1.4; }
+a { color: var(--accent); }
+nav { display: flex; flex-wrap: wrap; gap: .2rem 1rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+nav a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; }
+nav a[aria-current=page] { font-weight: 700; color: var(--fg); text-decoration: none; border-bottom-color: var(--accent); }
 nav form { margin-left: auto; }
+nav button { margin-top: 0; }
 table { border-collapse: collapse; width: 100%; margin: .5rem 0 1.5rem; }
 th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 label { display: block; margin-top: .8rem; font-weight: 600; }
 input[type=text], input[type=password], input[type=number], select, textarea { display: block; width: 100%; box-sizing: border-box; padding: .4rem; font-size: 1rem; }
 textarea { font-family: ui-monospace, monospace; min-height: 14rem; }
-button, .button { font-size: 1rem; padding: .4rem .9rem; margin-top: .8rem; cursor: pointer; }
+button, .button { font-size: 1rem; padding: .4rem .9rem; margin-top: .8rem; cursor: pointer; min-height: 44px; }
 .help { color: var(--muted); font-size: .9rem; font-weight: 400; display: block; }
 .ok { color: var(--ok); }
 .warn { color: var(--warn); }
@@ -27,3 +54,7 @@ details { margin: .6rem 0; }
 .code { font-size: 2rem; font-family: ui-monospace, monospace; letter-spacing: .1em; }
 .step.running { background: var(--running-bg); font-weight: bold; }
 .running { color: var(--running); }
+@media (max-width: 600px) {
+  input[type=text], input[type=password], input[type=number], select, textarea { min-height: 44px; }
+  .wide { display: none; }   /* low-value table columns on a phone (presence.html) */
+}

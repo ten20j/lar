@@ -3,12 +3,14 @@
 {% block body %}
 <h1>Who's home</h1>
 {% if people %}
+<div class="scroll">
 <table>
 <tr><th>Person</th><th>Where</th></tr>
 {% for p in people %}
 <tr><td><a href="/ui/entities/{{ p.entity|urlencode }}">{{ p.name }}</a></td><td class="{{ p.class }}">{{ p.text }}</td></tr>
 {% endfor %}
 </table>
+</div>
 {% else %}
 <p class="muted">No one is tracked yet. Add people to plugins/deco.yaml.</p>
 {% endif %}
@@ -22,14 +24,16 @@
 <h2>Devices on the network ({{ devices.count }})</h2>
 {% for u in devices.units %}
 <h3>{{ u.name }}{% if u.model or u.ip %} <span class="muted">{{ u.model }}{% if u.model and u.ip %} · {% endif %}{{ u.ip }}</span>{% endif %}</h3>
+<div class="scroll">
 <table>
-<tr><th>Name</th><th>IP</th><th>MAC</th><th>Connection</th><th>Person</th></tr>
+<tr><th>Name</th><th>IP</th><th class="wide">MAC</th><th class="wide">Connection</th><th>Person</th></tr>
 {% for c in u.clients %}
-<tr{% if not c.online %} class="muted"{% endif %}><td>{{ c.name }}</td><td>{{ c.ip }}</td><td><code>{{ c.mac }}</code></td><td>{{ c.connection }}</td><td>{% if c.person %}{{ c.person }}{% endif %}</td></tr>
+<tr{% if not c.online %} class="muted"{% endif %}><td>{{ c.name }}</td><td>{{ c.ip }}</td><td class="wide"><code>{{ c.mac }}</code></td><td class="wide">{{ c.connection }}</td><td>{% if c.person %}{{ c.person }}{% endif %}</td></tr>
 {% else %}
 <tr><td colspan="5" class="muted">No devices.</td></tr>
 {% endfor %}
 </table>
+</div>
 {% endfor %}
 {% endif %}
 {% endblock %}
