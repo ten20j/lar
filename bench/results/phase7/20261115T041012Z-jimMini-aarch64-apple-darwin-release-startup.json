@@ -2,10 +2,10 @@
   "schema": 1,
   "kind": "startup",
   "git": {
-    "rev": "f868052",
-    "dirty": true
+    "rev": "fd5bca1",
+    "dirty": false
   },
-  "date": "2026-11-15T03:45:17Z",
+  "date": "2026-11-15T04:10:12Z",
   "host": {
     "name": "jimMini",
     "os": "macOS 27.2.1",
@@ -34,8 +34,8 @@
   },
   "startup": {
     "runs": 20,
-    "ready_ms_p50": 1024.0,
-    "ready_ms_p95": 3096.0,
-    "wall_ms_p50": 1040.073042
+    "ready_ms_p50": 11.0,
+    "ready_ms_p95": 19.0,
+    "wall_ms_p50": 16.945041
   }
 }
