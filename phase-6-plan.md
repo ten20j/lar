@@ -1357,3 +1357,5 @@ Restart the service only between runs: not within 10 minutes of 00:00 (midnight 
 **2026-11-13 (the clip, 17:01 PST, Jim's go):** `lar call media_player.play_media` on `media_player.master` with `intruder.wav` at volume 0.3, through the live service: `started` at once, `playing` 17:01:23 → `idle` 17:02:10 (the 45.6 s clip once). First sound through the plugin path. Meanwhile the service restarted four times (16:51–16:59) for Phase 5 sensor pairing (the Z-Wave stick went from 11 to 12 nodes); not an AirPlay fault.
 
 **2026-11-13 (L0 step 3 answered):** Jim, after hearing the clip on Master: "Looks good. For intruder alerts, use all 4 homepods." The siren scripts already name all four (repo and live config); no change needed. The clip is accepted. Still open from L0: the leak siren (step 5).
+
+**2026-11-14 (L0 step 5 answered, in Phase 7 planning):** Jim: "No siren for leaks, the flood sensors should not be part of the security system." No change to `leak_alert.yaml`.
