@@ -1,1 +1,16 @@
-/* The home page (card HM). */
+/* The home page (card HM): one column, large type, built at 375 px. */
+.home { max-width: 28rem; margin: 0 auto; }
+.home h2 { font-size: 1.1rem; margin: 1.2rem 0 .3rem; }
+.home .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.home .problem { margin: .5rem 0; padding: .6rem .8rem; background: var(--errors-bg); }
+.home .problem a { color: var(--bad); display: block; min-height: 1.4rem; overflow-wrap: anywhere; }
+.home .big { font-size: 2rem; font-weight: 700; margin: .2rem 0 .5rem; }
+.home .actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
+.home .actions form { margin: 0; }
+.home .button, .home .actions button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 2.8rem; margin: 0; padding: .4rem 1rem; border: 1px solid var(--button-line); border-radius: .5rem; background: var(--button-bg); color: var(--fg); font-size: 1.1rem; text-decoration: none; }
+.home > p > .button { margin-top: 1.2rem; }
+.home button.disarm { background: var(--disarm-bg); color: var(--bg); border-color: var(--disarm-line); font-weight: 700; }
+.home ul { list-style: none; margin: 0; padding: 0; }
+.home li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .8rem; align-items: center; min-height: 2.8rem; border-bottom: 1px solid var(--line); }
+.home li .name { font-weight: 600; }
+.home li a { min-width: 0; overflow-wrap: anywhere; }
