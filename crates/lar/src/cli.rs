@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use lar_plugin_api::{RunOutcome, RunRecord, StepResult};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::{ClientArgs, ServiceAction, StatsArg};
+use crate::{AlarmAction, AlarmMode, ClientArgs, OnOff, ServiceAction, StatsArg};
 
 /// Why a command stopped; the variant picks the exit code.
 #[derive(Debug)]
@@ -388,6 +388,198 @@ async fn fetch_clients(hub: &Hub) -> Result<Value, String> {
     } else {
         Err("the Deco plugin gave an answer Lar cannot read".into())
     }
+}
+
+/// `lar alarm [status | arm <mode> [--force] | disarm | trigger --yes | auto-arm <on|off>]`
+/// (Phase 7 plan section 5.9). Exit 0 on success, 1 on a refusal or error, 2 on bad usage.
+pub fn alarm(client: &ClientArgs, action: Option<AlarmAction>) -> ExitCode {
+    // The siren is loud: refuse before any connection is made.
+    if let Some(AlarmAction::Trigger { yes: false }) = action {
+        eprintln!("error: `lar alarm trigger` sounds the siren; add --yes to confirm");
+        return ExitCode::from(2);
+    }
+    finish(connect(client).and_then(|hub| block_on(alarm_inner(hub, action))))
+}
+
+/// Who asked, as the alarm records it in `changed_by`.
+const ALARM_CHANGED_BY: &str = "lar CLI";
+
+async fn alarm_inner(hub: Hub, action: Option<AlarmAction>) -> Result<(), Fail> {
+    let all = hub.get_json("/api/states").await?;
+    let panel = alarm_panel(&all).ok_or_else(|| {
+        Fail::Failed("No alarm configured (no alarm_control_panel entity)".into())
+    })?;
+    let panel_id = text(panel, "entity_id").unwrap_or_default().to_owned();
+    match action {
+        None | Some(AlarmAction::Status) => {
+            let tz = jiff::tz::TimeZone::system();
+            let now = jiff::Timestamp::now();
+            print!("{}", format_alarm(panel, &all, &tz, now));
+            Ok(())
+        }
+        Some(AlarmAction::Arm { mode, force }) => {
+            let name = match mode {
+                AlarmMode::Home => "alarm_arm_home",
+                AlarmMode::Away => "alarm_arm_away",
+                AlarmMode::Night => "alarm_arm_night",
+            };
+            let data = json!({"force": force, "changed_by": ALARM_CHANGED_BY});
+            let answer = alarm_call(&hub, "alarm_control_panel", name, &panel_id, data).await?;
+            print!("{}", format_alarm_answer(&answer));
+            Ok(())
+        }
+        Some(AlarmAction::Disarm) => {
+            let data = json!({"changed_by": ALARM_CHANGED_BY});
+            let answer =
+                alarm_call(&hub, "alarm_control_panel", "alarm_disarm", &panel_id, data).await?;
+            print!("{}", format_alarm_answer(&answer));
+            Ok(())
+        }
+        Some(AlarmAction::Trigger { .. }) => {
+            let data = json!({"changed_by": ALARM_CHANGED_BY});
+            let answer = alarm_call(
+                &hub,
+                "alarm_control_panel",
+                "alarm_trigger",
+                &panel_id,
+                data,
+            )
+            .await?;
+            print!("{}", format_alarm_answer(&answer));
+            Ok(())
+        }
+        Some(AlarmAction::AutoArm { state }) => {
+            let switch = panel
+                .get("attributes")
+                .and_then(|a| text(a, "auto_arm_switch"))
+                .ok_or_else(|| Fail::Failed("the alarm names no auto-arm switch".into()))?
+                .to_owned();
+            let name = match state {
+                OnOff::On => "turn_on",
+                OnOff::Off => "turn_off",
+            };
+            let answer = alarm_call(&hub, "switch", name, &switch, json!({})).await?;
+            let now = text(&answer, "state").unwrap_or(match state {
+                OnOff::On => "on",
+                OnOff::Off => "off",
+            });
+            println!("Auto-arm: {now}");
+            Ok(())
+        }
+    }
+}
+
+/// The first `alarm_control_panel.*` state, which is the alarm.
+fn alarm_panel(all: &Value) -> Option<&Value> {
+    all.as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| text(s, "entity_id").is_some_and(|id| id.starts_with("alarm_control_panel.")))
+}
+
+/// Calls an entity action and returns its `service_response`; a refusal is a failure (exit 1).
+async fn alarm_call(
+    hub: &Hub,
+    domain: &str,
+    name: &str,
+    target: &str,
+    mut data: Value,
+) -> Result<Value, Fail> {
+    if let Some(map) = data.as_object_mut() {
+        map.insert("entity_id".into(), Value::String(target.to_owned()));
+    }
+    let path = format!("/api/services/{domain}/{name}?return_response");
+    let reply = hub
+        .send(reqwest::Method::POST, &path, Some(&data))
+        .await?
+        .ok()?;
+    let value: Value =
+        serde_json::from_str(&reply).map_err(|e| Fail::Failed(format!("unexpected reply: {e}")))?;
+    Ok(value
+        .get("service_response")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+/// An RFC 3339 attribute as local "22:02:31", with the date when it is not today.
+fn alarm_time(raw: &str, tz: &jiff::tz::TimeZone, now: jiff::Timestamp) -> String {
+    let Ok(at) = raw.parse::<jiff::Timestamp>() else {
+        return raw.to_owned();
+    };
+    let then = at.to_zoned(tz.clone());
+    let clock = then.strftime("%H:%M:%S").to_string();
+    if then.date() == now.to_zoned(tz.clone()).date() {
+        clock
+    } else {
+        format!("{} {clock}", then.strftime("%Y-%m-%d"))
+    }
+}
+
+/// The status text: state, mode, delay end, then one line per door, then the auto-arm switch.
+fn format_alarm(
+    panel: &Value,
+    all: &Value,
+    tz: &jiff::tz::TimeZone,
+    now: jiff::Timestamp,
+) -> String {
+    let empty = Value::Null;
+    let attrs = panel.get("attributes").unwrap_or(&empty);
+    let mut out = format!("State: {}\n", text(panel, "state").unwrap_or("unknown"));
+    if let Some(mode) = text(attrs, "mode") {
+        let _ = writeln!(out, "Mode: {mode}");
+    }
+    if let Some(until) = text(attrs, "until") {
+        let _ = writeln!(out, "Until: {}", alarm_time(until, tz, now));
+    }
+    for (key, label) in [
+        ("open_sensors", "Open"),
+        ("bypassed", "Bypassed"),
+        ("unavailable_sensors", "Unavailable"),
+    ] {
+        for name in attrs
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let _ = writeln!(out, "{label}: {name}");
+        }
+    }
+    if let (Some(failure), Some(at)) = (
+        text(attrs, "last_arm_failure"),
+        text(attrs, "last_arm_failure_at"),
+    ) {
+        let _ = writeln!(
+            out,
+            "Last arm failure: {failure} ({})",
+            alarm_time(at, tz, now)
+        );
+    }
+    let switch = text(attrs, "auto_arm_switch").and_then(|id| {
+        all.as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| text(s, "entity_id") == Some(id))
+            .and_then(|s| text(s, "state"))
+    });
+    let _ = writeln!(out, "Auto-arm: {}", switch.unwrap_or("unknown"));
+    out
+}
+
+/// The answer to an arm, disarm or trigger call: the new state and any bypassed doors.
+fn format_alarm_answer(answer: &Value) -> String {
+    let mut out = format!("State: {}\n", text(answer, "state").unwrap_or("unknown"));
+    for name in answer
+        .get("bypassed")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let _ = writeln!(out, "Bypassed: {name}");
+    }
+    out
 }
 
 /// The `device_tracker.*` states, sorted by display name (as the web page sorts them).
