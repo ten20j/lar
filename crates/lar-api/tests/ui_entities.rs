@@ -111,15 +111,21 @@ async fn app() -> App {
     hub.set_state(heater());
     hub.set_state(state("switch.lamp", "off", json!({})));
     hub.set_state(state("sensor.temp", "21", json!({"unit": "C"})));
+    hub.set_state(state(
+        "fan.desk",
+        "on",
+        json!({"oscillating": false, "percentage": 40, "percentage_step": 1}),
+    ));
     hub.set_plugins(vec![
         owner(
             "dyson",
-            &["climate.study"],
+            &["climate.study", "fan.desk"],
             &[
                 "climate.set_hvac_mode",
                 "climate.set_temperature",
                 "climate.turn_off",
                 "fan.set_percentage",
+                "fan.oscillate",
             ],
         ),
         owner(
@@ -207,7 +213,7 @@ impl App {
 #[tokio::test]
 async fn status_page_links_each_entity() {
     let app = app().await;
-    let r = app.get("/ui/").await;
+    let r = app.get("/ui/system").await;
     assert!(
         r.body.contains(r#"href="/ui/entities/climate.study""#),
         "{}",
@@ -314,7 +320,7 @@ async fn fallback_textarea_passes_objects_only() {
     let app = app().await;
     let r = app.get("/ui/entities/sensor.temp").await;
     // `sensor.refresh_x` is a sensor-domain action, so the fallback is drawn for it.
-    assert!(r.body.contains("data (a JSON object)"));
+    assert!(r.body.contains("Data (a JSON object)"));
     let ok = app
         .post(
             "sensor.temp",
@@ -403,5 +409,208 @@ async fn switch_has_buttons_and_sensor_has_none() {
     assert!(
         !r.body
             .contains("<form method=\"post\" action=\"/ui/entities")
+    );
+}
+
+/// Percent-encodes a form value, so a test can send any `next` text.
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The one-tap form for `id` on the system page, or an empty string when there is none.
+fn toggle_form(body: &str, id: &str) -> String {
+    let marker =
+        format!(r#"<form method="post" action="/ui/entities/{id}/call" class="quick-toggle">"#);
+    match body.find(&marker) {
+        Some(start) => {
+            let rest = &body[start..];
+            let end = rest.find("</form>").expect("a closing form tag");
+            rest[..end + "</form>".len()].to_string()
+        }
+        None => String::new(),
+    }
+}
+
+#[tokio::test]
+async fn quick_toggle_offers_the_opposite_action() {
+    let app = app().await;
+    // switch.lamp is off, and hue lists both plain actions.
+    let form = toggle_form(&app.get("/ui/system").await.body, "switch.lamp");
+    assert!(form.contains(r#"value="switch.turn_on""#), "{form}");
+    assert!(form.contains(">Turn on</button>"), "{form}");
+
+    app.hub.set_state(state("switch.lamp", "on", json!({})));
+    let form = toggle_form(&app.get("/ui/system").await.body, "switch.lamp");
+    assert!(form.contains(r#"value="switch.turn_off""#), "{form}");
+    assert!(form.contains(">Turn off</button>"), "{form}");
+}
+
+#[tokio::test]
+async fn quick_toggle_is_missing_when_unavailable_or_other_states() {
+    let app = app().await;
+    for value in ["unavailable", "unknown", "23"] {
+        app.hub.set_state(state("switch.lamp", value, json!({})));
+        let body = app.get("/ui/system").await.body;
+        assert!(toggle_form(&body, "switch.lamp").is_empty(), "{value}");
+    }
+}
+
+#[tokio::test]
+async fn quick_toggle_needs_both_plain_actions() {
+    let app = app().await;
+    for actions in [
+        &["switch.turn_on"][..],
+        &["switch.turn_off"][..],
+        &["switch.turn_on_later", "switch.turn_off_later"][..],
+    ] {
+        app.hub
+            .set_plugins(vec![owner("hue", &["switch.lamp"], actions)]);
+        let body = app.get("/ui/system").await.body;
+        assert!(toggle_form(&body, "switch.lamp").is_empty(), "{actions:?}");
+    }
+}
+
+#[tokio::test]
+async fn quick_toggle_needs_actions_of_the_entity_domain() {
+    let app = app().await;
+    app.hub.set_state(state("light.hall", "on", json!({})));
+    app.hub.set_plugins(vec![owner(
+        "hue",
+        &["switch.lamp", "light.hall"],
+        &["switch.turn_on", "switch.turn_off"],
+    )]);
+    let body = app.get("/ui/system").await.body;
+    assert!(toggle_form(&body, "light.hall").is_empty());
+    assert!(!toggle_form(&body, "switch.lamp").is_empty());
+}
+
+#[tokio::test]
+async fn toggle_button_names_the_entity_for_screen_readers() {
+    let app = app().await;
+    app.hub.set_state(state(
+        "switch.lamp",
+        "off",
+        json!({"friendly_name": "Living room lamp"}),
+    ));
+    let form = toggle_form(&app.get("/ui/system").await.body, "switch.lamp");
+    assert!(
+        form.contains(r#"aria-label="Turn on Living room lamp""#),
+        "{form}"
+    );
+}
+
+#[tokio::test]
+async fn toggle_sends_the_system_page_path_with_its_query_as_next() {
+    let app = app().await;
+    let body = app.get("/ui/system?q=lamp").await.body;
+    let form = toggle_form(&body, "switch.lamp");
+    assert!(
+        form.contains(r#"name="next" value="/ui/system?q=lamp""#),
+        "{form}"
+    );
+    assert!(form.contains(r#"name="csrf" value=""#));
+}
+
+#[tokio::test]
+async fn next_is_honoured_for_a_safe_ui_path() {
+    let app = app().await;
+    for (next, to) in [
+        ("/ui/system?q=x", "/ui/system?q=x&done=switch.turn_on"),
+        ("/ui/system", "/ui/system?done=switch.turn_on"),
+        ("/ui/", "/ui/?done=switch.turn_on"),
+    ] {
+        let body = format!("action=switch.turn_on&next={}", enc(next));
+        let r = app.post("switch.lamp", &body).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{next}");
+        assert_eq!(r.location, to, "{next}");
+    }
+    assert_eq!(app.hub.calls().len(), 3);
+}
+
+#[tokio::test]
+async fn next_is_refused_and_the_action_still_runs() {
+    let app = app().await;
+    let refused = [
+        "https://evil",
+        "//evil",
+        "/ui//evil",
+        "/ui/\\evil",
+        "/elsewhere",
+        "/ui/\nevil",
+        "/ui/\tevil",
+        "/ui/\u{7f}evil",
+        "",
+    ];
+    for next in refused {
+        let before = app.hub.calls().len();
+        let body = format!("action=switch.turn_on&next={}", enc(next));
+        let r = app.post("switch.lamp", &body).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{next:?}");
+        assert_eq!(
+            r.location, "/ui/entities/switch.lamp?done=switch.turn_on",
+            "{next:?}"
+        );
+        assert_eq!(app.hub.calls().len(), before + 1, "{next:?}");
+    }
+}
+
+#[tokio::test]
+async fn control_labels_say_what_each_kind_does() {
+    let app = app().await;
+    let climate = app.get("/ui/entities/climate.study").await.body;
+    // Button kind, select kind and number kind.
+    assert!(climate.contains(r#"<button type="submit">Turn off</button>"#));
+    assert!(climate.contains(r#"<button type="submit">Set hvac mode</button>"#));
+    assert!(climate.contains(r#"<button type="submit">Set temperature</button>"#));
+    assert!(climate.contains("<small class=\"muted\">climate.set_hvac_mode</small>"));
+
+    // The fallback kind.
+    let sensor = app.get("/ui/entities/sensor.temp").await.body;
+    assert!(sensor.contains(r#"<button type="submit">Refresh x</button>"#));
+
+    // The on/off kind, for fan.oscillate.
+    let fan = app.get("/ui/entities/fan.desk").await.body;
+    assert!(fan.contains(r#"<button type="submit">Oscillate</button>"#));
+    assert!(fan.contains(r#"<option value="off" selected>"#));
+    assert!(fan.contains(r#"<button type="submit">Set percentage</button>"#));
+}
+
+#[tokio::test]
+async fn heading_uses_the_friendly_name_and_the_id_is_under_it() {
+    let app = app().await;
+    let plain = app.get("/ui/entities/climate.study").await.body;
+    assert!(plain.contains("<h1>climate.study</h1>"), "{plain}");
+
+    app.hub.set_state(state(
+        "switch.lamp",
+        "off",
+        json!({"friendly_name": "Hall lamp"}),
+    ));
+    let named = app.get("/ui/entities/switch.lamp").await.body;
+    assert!(named.contains("<h1>Hall lamp</h1>"), "{named}");
+    assert!(
+        named.contains(r#"<p class="muted entity-id">switch.lamp</p>"#),
+        "{named}"
+    );
+}
+
+#[tokio::test]
+async fn done_notice_is_a_status_message() {
+    let app = app().await;
+    let r = app.post("switch.lamp", "action=switch.turn_on").await;
+    let done = app.get(&r.location).await;
+    assert!(
+        done.body
+            .contains(r#"<p class="notice" role="status">Done: switch.turn_on</p>"#),
+        "{}",
+        done.body
     );
 }

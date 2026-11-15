@@ -138,9 +138,32 @@ pub struct Toggle {
     pub on: bool,
 }
 
-/// A one-tap on/off button for the entity list, or `None`. Stub: card QC writes the body.
-pub fn quick_toggle(_s: &State, _actions: &[String]) -> Option<Toggle> {
-    None
+/// A one-tap on/off button for the entity list, or `None` (D117). The entity must be `on` or
+/// `off`, and its owner must list a plain `<domain>.turn_on` and `<domain>.turn_off`.
+pub fn quick_toggle(s: &State, actions: &[String]) -> Option<Toggle> {
+    let on = match s.state.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => return None,
+    };
+    let domain = s.entity_id.domain();
+    let has = |name: &str| {
+        let full = format!("{domain}.{name}");
+        actions.contains(&full)
+    };
+    if !(has("turn_on") && has("turn_off")) {
+        return None;
+    }
+    let (name, label) = if on {
+        ("turn_off", "Turn off")
+    } else {
+        ("turn_on", "Turn on")
+    };
+    Some(Toggle {
+        action: format!("{domain}.{name}"),
+        label,
+        on,
+    })
 }
 
 /// Builds the controls of `state`'s entity from the actions its owner registered. Only actions

@@ -1,3 +1,10 @@
+/* Controls on the entity page and the one-tap toggle in the entity list (QC). Tap targets are
+   at least 44px high. Colors come only from the custom properties in base.css. */
+.controls form { margin: 0 0 1.2rem; }
+.controls button { min-height: 44px; }
+.controls .action-name { margin: .2rem 0 0; word-break: break-all; }
+.quick-toggle { margin: 0; }
+.quick-toggle button { min-height: 44px; margin-top: 0; }
 .ranges a { margin-right: .6rem; }
 .ranges a[aria-current=page] { font-weight: 700; text-decoration: none; color: inherit; }
 .chart { width: 100%; height: auto; }
