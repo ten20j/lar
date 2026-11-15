@@ -263,13 +263,13 @@ async fn keys_are_digests_and_the_id_is_never_stored() {
 }
 
 #[tokio::test]
-async fn a_session_is_refused_after_91_days_and_its_entry_is_dropped() {
+async fn a_session_is_refused_after_366_days_and_its_entry_is_dropped() {
     let app = app();
     set_password(&app).await;
     let cookie = login(&app).await;
     assert_eq!(stored(&app.kv).len(), 1);
 
-    advance(&app, 91 * DAY);
+    advance(&app, 366 * DAY);
     let r = get_ui(&app, &cookie).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     assert_eq!(r.location(), "/login?next=/ui/");
@@ -277,12 +277,12 @@ async fn a_session_is_refused_after_91_days_and_its_entry_is_dropped() {
 }
 
 #[tokio::test]
-async fn a_session_is_renewed_under_45_days_left_and_only_then() {
+async fn a_session_is_renewed_under_335_days_left_and_only_then() {
     let app = app();
     set_password(&app).await;
     let cookie = login(&app).await;
 
-    // 10 days in: 80 days left, so nothing changes and nothing is written.
+    // 10 days in: 355 days left, so nothing changes and nothing is written.
     advance(&app, 10 * DAY);
     let kv_before = app.kv.snapshot();
     let r = get_ui(&app, &cookie).await;
@@ -290,19 +290,19 @@ async fn a_session_is_renewed_under_45_days_left_and_only_then() {
     assert!(r.set_cookie().is_none());
     assert_eq!(app.kv.snapshot(), kv_before);
 
-    // 46 days in: 44 days left, so it renews to 90 days from now with a fresh cookie.
-    advance(&app, 36 * DAY);
+    // 31 days in: 334 days left, so it renews to 365 days from now with a fresh cookie.
+    advance(&app, 21 * DAY);
     let now = app.clock.load(Ordering::SeqCst);
     let r = get_ui(&app, &cookie).await;
     assert_eq!(r.status, StatusCode::OK);
     let set = r.set_cookie().expect("a renewed cookie");
     assert!(set.starts_with(&format!("{cookie};")), "{set}");
-    for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=7776000"] {
+    for part in ["HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=31536000"] {
         assert!(set.contains(part), "{set}");
     }
     let map = stored(&app.kv);
     let entry = map.values().next().unwrap();
-    assert_eq!(entry["expires"].as_i64(), Some(now + 90 * DAY));
+    assert_eq!(entry["expires"].as_i64(), Some(now + 365 * DAY));
     assert_eq!(entry["created"].as_i64(), Some(START));
 }
 

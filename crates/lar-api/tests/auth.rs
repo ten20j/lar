@@ -283,7 +283,7 @@ async fn full_session_flow() {
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     assert_eq!(r.location(), "/ui/");
     let set_cookie = r.headers["set-cookie"].to_str().unwrap().to_string();
-    for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=7776000"] {
+    for part in ["HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=31536000"] {
         assert!(set_cookie.contains(part), "{set_cookie}");
     }
     let setup_cookie = r.cookie();

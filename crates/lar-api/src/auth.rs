@@ -36,10 +36,11 @@ const SESSION_COOKIE: &str = "lar_session";
 /// Where the sessions are stored: a JSON map from the SHA-256 digest of each session id to its
 /// entry (D110). `lar.db` is world-readable, so the raw id never goes in it.
 const SESSIONS_KEY: &str = "web_sessions";
-/// How long a session lives (90 days), in seconds.
-const SESSION_TTL_SECS: i64 = 90 * 24 * 3600;
-/// A session with less time left than this (45 days) is renewed when used.
-const RENEW_BELOW_SECS: i64 = 45 * 24 * 3600;
+/// How long a session lives (365 days), in seconds. Browsers cap a cookie at 400 days.
+const SESSION_TTL_SECS: i64 = 365 * 24 * 3600;
+/// A session with less time left than this (335 days) is renewed when used, so a login that is
+/// used at least once a year never runs out, and the table is written at most once a month.
+const RENEW_BELOW_SECS: i64 = 335 * 24 * 3600;
 /// The most sessions kept; a login past this drops the oldest.
 #[cfg(feature = "ui")]
 const MAX_SESSIONS: usize = 32;
@@ -311,8 +312,11 @@ fn parse_sessions(bytes: &[u8]) -> Option<HashMap<String, SessionEntry>> {
 }
 
 /// The `Set-Cookie` value for a session id, with the flags the browser needs.
+/// `SameSite=Lax`, not `Strict`: Safari leaves a Strict cookie off a page opened from another
+/// app, a restored tab or history, which looked like being logged out. Lax still keeps the
+/// cookie off cross-site form posts; CSRF tokens and the Origin check guard the rest.
 fn session_cookie(id: &str) -> String {
-    format!("{SESSION_COOKIE}={id}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_TTL_SECS}")
+    format!("{SESSION_COOKIE}={id}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL_SECS}")
 }
 
 /// Inserted into request extensions by the auth middleware.
@@ -649,7 +653,7 @@ mod pages {
     }
 
     fn clear_cookie() -> String {
-        format!("{SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+        format!("{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
     }
 
     fn server_error() -> Response {
@@ -748,7 +752,7 @@ mod pages {
     }
 
     async fn logout(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-        // SameSite=Strict plus the Origin check cover forged logouts; no CSRF field is required.
+        // SameSite=Lax (no cookie on a cross-site POST) plus the Origin check cover forged logouts; no CSRF field is required.
         if origin_mismatch(&axum::http::Method::POST, &headers) {
             return forbidden();
         }
