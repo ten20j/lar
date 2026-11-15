@@ -1,0 +1,21 @@
+id: dishwasher_door_open
+alias: Dishwasher door open
+description: >-
+  At 9:15 PM, send a phone alert if the dishwasher door is open. The door must be shut so
+  the midnight start (midnight_tasks) can run.
+triggers:
+  - trigger: time
+    at: "21:15:00"
+conditions:
+  - condition: state
+    entity_id: binary_sensor.dishwasher_door
+    state: "on"
+actions:
+  - action: notify.ntfy
+    continue_on_error: true
+    data:
+      title: "🧼 Dishwasher door open"
+      message: "The dishwasher door is open. Please close it so the midnight start can run."
+      priority: 4
+      tags: [warning]
+mode: single
