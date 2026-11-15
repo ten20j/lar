@@ -4,6 +4,6 @@
 .alarm .state { font-size: 2.2rem; margin: 1rem 0 .3rem; }
 .alarm .until { font-size: 1.2rem; margin: 0 0 .8rem; }
 .alarm button { display: block; width: 100%; min-height: 3.2rem; margin: .6rem 0 0; font-size: 1.2rem; border-radius: .5rem; border: 1px solid var(--button-line); background: var(--button-bg); }
-.alarm button.disarm { background: var(--disarm-bg); color: var(--bg); border-color: var(--disarm-line); font-weight: 700; margin-top: 1rem; }
+.alarm button.disarm { background: var(--disarm-bg); color: var(--disarm-fg); border-color: var(--disarm-line); font-weight: 700; margin-top: 1rem; }
 .alarm .force { display: flex; gap: .6rem; align-items: center; min-height: 3rem; font-weight: 400; }
 .alarm .force input { width: 1.4rem; height: 1.4rem; }
