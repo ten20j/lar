@@ -8,8 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["store-sqlite", "airplay", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "deco", "zwave", "ui", "history"]
+default = ["store-sqlite", "airplay", "alarm", "home_connect", "lg_thinq", "pushover", "ntfy", "dyson", "deco", "zwave", "ui", "history"]
 airplay = ["dep:lar-plugin-airplay"]
+alarm = ["dep:lar-plugin-alarm"]
 home_connect = ["dep:lar-plugin-home-connect"]
 lg_thinq = ["dep:lar-plugin-lg-thinq"]
 pushover = ["dep:lar-plugin-pushover"]
@@ -37,6 +38,7 @@ lar-history.workspace = true
 lar-platform.workspace = true
 lar-plugin-api.workspace = true
 lar-plugin-airplay = { workspace = true, optional = true }
+lar-plugin-alarm = { workspace = true, optional = true }
 lar-plugin-deco = { workspace = true, optional = true }
 lar-plugin-dyson = { workspace = true, optional = true }
 lar-plugin-home-connect = { workspace = true, optional = true }

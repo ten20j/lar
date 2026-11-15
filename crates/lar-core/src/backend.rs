@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use lar_plugin_api::{
     Attributes, BoxFuture, CtxBackend, EntityDesc, EntityId, Event, Health, PluginError,
-    PublishError, UNKNOWN,
+    PublishError, State, UNKNOWN,
 };
 
 use crate::bus::Bus;
@@ -193,6 +193,14 @@ impl CtxBackend for CoreBackend {
 
     fn kv_put(&self, domain: &'static str, key: &str, value: Vec<u8>) {
         self.kv.put(&kv_key(domain, key), value);
+    }
+
+    fn state(&self, entity_id: &str) -> Option<Arc<State>> {
+        crate::StateReader::get(self.states.as_ref(), entity_id)
+    }
+
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Event> {
+        self.bus.subscribe()
     }
 }
 

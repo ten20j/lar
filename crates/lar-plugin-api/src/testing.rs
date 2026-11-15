@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ctx::{Ctx, CtxBackend};
 use crate::types::{
-    Attributes, BoxFuture, EntityDesc, EntityId, Health, PluginError, PublishError,
+    Attributes, BoxFuture, EntityDesc, EntityId, Event, Health, PluginError, PublishError, State,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -25,6 +25,9 @@ pub struct FakeBackend {
     pub added: Mutex<Vec<EntityDesc>>,
     /// Keys as the plugin wrote them, without a namespace.
     pub kv: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// The current state of every entity set with `set_state` or `publish`.
+    pub states: Mutex<BTreeMap<String, Arc<State>>>,
+    events: tokio::sync::broadcast::Sender<Event>,
     now: Mutex<jiff::Timestamp>,
 }
 
@@ -36,6 +39,8 @@ impl FakeBackend {
             health: Mutex::new(Vec::new()),
             added: Mutex::new(Vec::new()),
             kv: Mutex::new(BTreeMap::new()),
+            states: Mutex::new(BTreeMap::new()),
+            events: tokio::sync::broadcast::channel(1024).0,
             now: Mutex::new(jiff::Timestamp::from_second(1_767_225_600).unwrap_or_default()),
         }
     }
@@ -43,6 +48,42 @@ impl FakeBackend {
     /// Sets what `Ctx::now` returns.
     pub fn set_now(&self, now: jiff::Timestamp) {
         *lock(&self.now) = now;
+    }
+
+    /// Stores `entity`'s state, as another plugin's publish would, and sends `StateChanged`.
+    /// Like core, it does nothing when neither the state nor the attributes change.
+    pub fn set_state(&self, entity: &EntityId, state: impl Into<String>, attributes: Attributes) {
+        let state = state.into();
+        let now = self.now();
+        let event = {
+            let mut states = lock(&self.states);
+            let old = states.get(entity.as_str()).cloned();
+            if old
+                .as_ref()
+                .is_some_and(|o| o.state == state && o.attributes == attributes)
+            {
+                return;
+            }
+            let last_changed = match &old {
+                Some(o) if o.state == state => o.last_changed,
+                _ => now,
+            };
+            let new = Arc::new(State {
+                entity_id: entity.clone(),
+                state,
+                attributes,
+                last_changed,
+                last_updated: now,
+            });
+            states.insert(entity.to_string(), new.clone());
+            Event::StateChanged {
+                entity_id: entity.clone(),
+                old,
+                new,
+            }
+        };
+        // No receivers is fine: the send fails only when nobody listens.
+        let _ = self.events.send(event);
     }
 }
 
@@ -60,8 +101,17 @@ impl CtxBackend for FakeBackend {
         state: String,
         attributes: Attributes,
     ) -> Result<(), PublishError> {
-        lock(&self.published).push((entity.clone(), state, attributes));
+        lock(&self.published).push((entity.clone(), state.clone(), attributes.clone()));
+        self.set_state(entity, state, attributes);
         Ok(())
+    }
+
+    fn state(&self, entity_id: &str) -> Option<Arc<State>> {
+        lock(&self.states).get(entity_id).cloned()
+    }
+
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Event> {
+        self.events.subscribe()
     }
 
     fn set_health(&self, _domain: &'static str, health: Health) {
@@ -184,5 +234,79 @@ mod tests {
         // A second call must also work: installing the provider is idempotent.
         let _b = test_http_client();
         assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
+
+    #[tokio::test]
+    async fn set_state_and_publish_update_state_and_reach_subscribers() {
+        let (ctx, backend, _cancel) = fake_ctx("demo");
+        let mut rx = ctx.subscribe();
+        let a = EntityId::new("sensor.a").unwrap();
+        let b = EntityId::new("sensor.b").unwrap();
+        assert!(ctx.state("sensor.a").is_none());
+
+        backend.set_state(&a, "on", Attributes::new());
+        assert_eq!(ctx.state("sensor.a").unwrap().state, "on");
+        ctx.publish(&b, "off", Attributes::new()).unwrap();
+        assert_eq!(ctx.state("sensor.b").unwrap().state, "off");
+
+        for (want, new_state) in [(&a, "on"), (&b, "off")] {
+            match rx.recv().await.unwrap() {
+                Event::StateChanged {
+                    entity_id,
+                    old,
+                    new,
+                } => {
+                    assert_eq!(&entity_id, want);
+                    assert!(old.is_none());
+                    assert_eq!(new.state, new_state);
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+        }
+        // `publish` still records into `published`.
+        assert_eq!(backend.published.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn default_backend_reads_nothing_and_subscribes_to_a_closed_channel() {
+        struct Bare;
+        impl CtxBackend for Bare {
+            fn publish(
+                &self,
+                _: &'static str,
+                _: &EntityId,
+                _: String,
+                _: Attributes,
+            ) -> Result<(), PublishError> {
+                Ok(())
+            }
+            fn set_health(&self, _: &'static str, _: Health) {}
+            fn now(&self) -> jiff::Timestamp {
+                jiff::Timestamp::UNIX_EPOCH
+            }
+            fn add_entities(&self, _: &'static str, _: &[EntityDesc]) -> Result<(), PublishError> {
+                Ok(())
+            }
+            fn kv_get(
+                &self,
+                _: &'static str,
+                _: &str,
+            ) -> BoxFuture<'static, Result<Option<Vec<u8>>, PluginError>> {
+                Box::pin(async { Ok(None) })
+            }
+            fn kv_put(&self, _: &'static str, _: &str, _: Vec<u8>) {}
+        }
+        let ctx = Ctx::new(
+            "demo",
+            Arc::new(Bare),
+            test_http_client(),
+            CancellationToken::new(),
+        );
+        assert!(ctx.state("sensor.a").is_none());
+        let mut rx = ctx.subscribe();
+        assert_eq!(
+            rx.recv().await.unwrap_err(),
+            tokio::sync::broadcast::error::RecvError::Closed
+        );
     }
 }
