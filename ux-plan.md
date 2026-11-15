@@ -1,6 +1,6 @@
 # Lar web UI: UX improvement plan
 
-*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) ("the main plan") and the Phase 1–7 plans. This is a side project between Phase 7 and Phase 8, not a new roadmap phase. Drafted 2026-11-15 (revision 1) with Jim's three answers already applied (D115–D117). The work is cut into small, parallel chunks, and a Sonnet subagent can finish each one on its own. Status: draft, waiting for Jim's review.*
+*Companion to [rust-home-hub-plan.md](rust-home-hub-plan.md) ("the main plan") and the Phase 1–7 plans. This is a side project between Phase 7 and Phase 8, not a new roadmap phase. Drafted 2026-11-15 (revision 1) with Jim's three answers already applied (D115–D117). The work is cut into small, parallel chunks, and a Sonnet subagent can finish each one on its own. Status: waves 1–2 merged and checked in the browser on 2026-11-15; deploying to the live service waits for Jim's go. See §11.*
 
 ---
 
@@ -328,3 +328,6 @@ Convert `alarm.html`, `run_live.html` and `connect.html`: their meta refresh mov
 ## 11. Progress log
 
 - 2026-11-15: revision 1 drafted, with Jim's answers on JavaScript, grouping and quick controls (D115–D117).
+- 2026-11-15: Jim chose "the smallest model capable of each task": QC on Haiku, the rest on Sonnet. F0 merged (it also moved the asset routes outside the login check: `/ui/style.css` had been behind it). Wave 2 merged: HM, SY, LV, PH (Sonnet) and QC (Haiku, first try). Main-session fixes after review: four old status-page tests repointed; `app.js` only swaps a live region when its server HTML changed (the home page's Disarm button sits in one) and keeps `<details>` open or closed; the unused `presence::home_line` removed.
+- 2026-11-15, wave 3 browser checks against a test hub (port 18124, mock devices), at 375 px and desktop, dark and light: the home, System and Alarm pages; a one-tap toggle; arm away → exit delay updated in place with no reload → the page reloaded itself on the change to armed away → disarm. Fixes found there: toggles now return to the tapped row (`#row-<id>`, highlighted); entity rows use three fixed columns on a phone with the changed time under the state; `style.css` is sent `no-cache` (the browser kept the old stylesheet); quiet alarm sensors are listed once on the home page. Not checked by hand: JavaScript off, the live run and connect pages, sign-out while polling, a server outage.
+- 2026-11-15: footprint. Release binary 7,338,064 bytes, +33,264 (+0.46 %) over the aarch64 baseline: inside the 60 KB target and the 3 % ratchet, so the baseline stays. Idle memory is not affected (pages render only when opened) and was not re-measured. Workspace: fmt, clippy and 1,692 tests pass. D115–D123 summarised in the main plan's web UI section.
