@@ -64,7 +64,11 @@
           // Never replace what the user is using.
           if (!old.contains(document.activeElement)) {
             // Nodes from a parsed same-origin page, never innerHTML (rule 7).
-            old.replaceWith(document.importNode(nu, true));
+            var fresh = document.importNode(nu, true);
+            // Keep each <details> the way the user left it (open or closed), matched by position.
+            var was = old.querySelectorAll("details"), now = fresh.querySelectorAll("details");
+            for (var j = 0; j < was.length && j < now.length; j++) now[j].open = was[j].open;
+            old.replaceWith(fresh);
           }
         }
         times();
