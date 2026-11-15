@@ -900,3 +900,40 @@ fn the_midnight_rules() {
         begin.elapsed()
     );
 }
+
+/// Lar's templates (minijinja, no Python compatibility) have no string methods such as
+/// `.startswith(...)`, which Home Assistant's templates allow; a shipped template that calls one
+/// fails only when that branch runs (alarm_problems did, on 2026-11-14). Use tests and filters.
+#[test]
+fn shipped_templates_call_no_python_string_methods() {
+    const METHODS: &[&str] = &[
+        "startswith",
+        "endswith",
+        "split",
+        "lower",
+        "upper",
+        "strip",
+        "replace",
+        "format",
+        "items",
+        "keys",
+        "values",
+        "get",
+        "join",
+        "count",
+        "find",
+    ];
+    for dir in ["dev/live-config/automations", "dev/live-config/scripts"] {
+        for entry in std::fs::read_dir(repo(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for m in METHODS {
+                assert!(
+                    !text.contains(&format!(".{m}(")),
+                    "{} calls the Python method .{m}(); use a minijinja test or filter",
+                    path.display()
+                );
+            }
+        }
+    }
+}

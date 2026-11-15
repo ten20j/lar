@@ -34,7 +34,7 @@ actions:
       - condition: template
         value_template: >-
           {{ trigger.id == 'quiet'
-             and trigger.to_state.state.startswith('armed')
+             and trigger.to_state.state in ['armed_home', 'armed_away', 'armed_night']
              and trigger.to_state.attributes.unavailable_sensors | length > 0 }}
     then:
       - action: notify.ntfy
