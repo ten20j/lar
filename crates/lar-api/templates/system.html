@@ -1,13 +1,10 @@
 {% extends "base.html" %}
-{% block title %}status{% endblock %}
+{% block title %}system{% endblock %}
 {% block body %}
-<h1>Status</h1>
-{% if alarm_line %}
-<p><a href="/ui/alarm">Alarm</a>: {{ alarm_line }}</p>
-{% else %}
-<p class="muted">No alarm configured</p>
-{% endif %}
+<main data-live-every="10">
+<h1>System</h1>
 <h2>Plugins</h2>
+<section id="system-plugins" data-live class="scroll">
 <table>
 <tr><th>Plugin</th><th>Health</th><th></th></tr>
 {% for p in plugins %}
@@ -20,10 +17,9 @@
 <tr><td colspan="3" class="muted">No plugins.</td></tr>
 {% endfor %}
 </table>
-{% if home %}
-<p><a href="/ui/presence">Who's home</a>: {{ home }}</p>
-{% endif %}
+</section>
 <h2>Automations</h2>
+<section id="system-automations" data-live class="scroll">
 <table>
 <tr><th>Automation</th><th>Next fire</th><th>Last run</th><th></th></tr>
 {% for a in automations %}
@@ -37,20 +33,41 @@
 <tr><td colspan="4" class="muted">No automations.</td></tr>
 {% endfor %}
 </table>
+</section>
 <h2>Entities</h2>
+<form method="get" action="/ui/system" class="entity-filter">
+<label for="entity-q">Filter by name or id</label>
+<input type="text" id="entity-q" name="q" value="{{ q }}" autocomplete="off">
+<button type="submit">Filter</button>
+</form>
+<section id="system-entities" data-live>
+{% for g in groups %}
+<details open class="entity-group">
+<summary>{{ g.name }} ({{ g.count }})</summary>
+<div class="scroll">
 <table>
-<tr><th>Entity</th><th>State</th><th>Last changed</th></tr>
-{% for e in entities %}
-<tr><td><a href="/ui/entities/{{ e.id|urlencode }}">{{ e.id }}</a></td><td>{{ e.label }}</td><td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td></tr>
-{% else %}
-<tr><td colspan="3" class="muted">No entities.</td></tr>
+<tr><th>Entity</th><th>State</th><th>Changed</th><th></th></tr>
+{% for e in g.entities %}
+<tr{% if e.unavailable %} class="muted"{% endif %}>
+<td><a href="/ui/entities/{{ e.id|urlencode }}">{{ e.name }}</a>{% if e.name != e.id %}<br><small class="muted entity-id">{{ e.id }}</small>{% endif %}</td>
+<td>{{ e.label }}{% if e.unavailable %} <span class="muted">(unavailable)</span>{% endif %}</td>
+<td><time datetime="{{ e.changed_utc }}">{{ e.changed }}</time></td>
+<td>{% include "toggle.html" %}</td>
+</tr>
 {% endfor %}
 </table>
+</div>
+</details>
+{% else %}
+<p class="muted">{% if q %}No entities match.{% else %}No entities.{% endif %}</p>
+{% endfor %}
+</section>
 {% if history %}
 <h2>History</h2>
 {% if history.error %}
 <p class="bad" role="alert">{{ history.error }}</p>
 {% else %}
+<div class="scroll">
 <table>
 <tr><th>File</th><td><code>{{ history.path }}</code></td></tr>
 <tr><th>Size</th><td>{{ history.size }}</td></tr>
@@ -59,6 +76,8 @@
 <tr><th>Write errors</th><td{% if history.write_errors %} class="bad"{% endif %}>{{ history.write_errors }}</td></tr>
 <tr><th>Newest gaps</th><td>{% for g in history.gaps %}{{ g }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
 </table>
+</div>
 {% endif %}
 {% endif %}
+</main>
 {% endblock %}
