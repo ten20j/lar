@@ -369,17 +369,15 @@ async fn the_page_reloads_itself_only_while_something_is_counting_down() {
 async fn the_status_page_has_an_alarm_line_and_the_nav_a_link_only_with_a_panel() {
     let app = app().await;
     let r = app.get("/ui/").await;
-    assert!(r.body.contains("No alarm configured"));
+    assert!(r.body.contains(r#"id="home-alarm""#));
+    assert!(!r.body.contains("Open alarm"));
     assert!(!r.body.contains(r#"<a href="/ui/alarm">Alarm</a>"#));
     assert!(!r.body.contains(r#"href="/ui/alarm""#));
 
     app.hub.set_states(vec![armed_away(), switch("on")]);
     let r = app.get("/ui/").await;
-    assert!(
-        r.body.contains("Alarm</a>: Armed away since "),
-        "{}",
-        r.body
-    );
+    assert!(r.body.contains("Armed away since "), "{}", r.body);
+    assert!(r.body.contains("Open alarm"));
     // The nav link is on other pages too.
     let r = app.get("/ui/presence").await;
     assert!(r.body.contains(r#"<a href="/ui/alarm">Alarm</a>"#));

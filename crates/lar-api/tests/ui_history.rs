@@ -343,7 +343,7 @@ async fn state_text_in_a_timeline_is_escaped() {
 }
 
 #[tokio::test]
-async fn the_status_page_shows_the_history_table() {
+async fn the_system_page_shows_the_history_table() {
     let app = app(true).await;
     app.history.set_status(HistoryStatus {
         path: "/var/lib/lar/history.db".into(),
@@ -355,7 +355,7 @@ async fn the_status_page_shows_the_history_table() {
         write_errors: 0,
         last_write: None,
     });
-    let r = app.get("/ui/").await;
+    let r = app.get("/ui/system").await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("<h2>History</h2>"));
     assert!(r.body.contains("/var/lib/lar/history.db"));
@@ -375,7 +375,7 @@ async fn the_status_page_shows_the_history_table() {
         write_errors: 3,
         last_write: None,
     });
-    let r = app.get("/ui/").await;
+    let r = app.get("/ui/system").await;
     assert!(r.body.contains("<td class=\"bad\">3</td>"), "{}", r.body);
     assert!(r.body.contains("+2.0 MB/day"));
 }

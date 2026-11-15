@@ -5,6 +5,7 @@
   var busy = false; // a form was submitted: stop replacing until the next page load
   var timer = null;
   var delay = 0; // ms between updates; 0 means updates are off
+  var src = {}; // each live region's last server HTML
 
   // D120: relative times. The server writes the exact local time inside <time>.
   function times() {
@@ -55,17 +56,17 @@
         for (var i = 0; i < regions.length; i++) {
           var old = regions[i];
           var nu = old.id ? doc.getElementById(old.id) : null;
-          // A region gone, or its data-state changed (the buttons outside it would be wrong):
-          // the page has changed shape, so load it afresh.
+          // A region gone or its data-state changed: the page changed shape, so reload it.
           if (!nu || nu.getAttribute("data-state") !== old.getAttribute("data-state")) {
             location.reload();
             return;
           }
-          // Never replace what the user is using.
-          if (!old.contains(document.activeElement)) {
+          // Never replace what is in use, or what hasn't changed (a button stays put).
+          if (src[old.id] !== nu.outerHTML && !old.contains(document.activeElement)) {
+            src[old.id] = nu.outerHTML;
             // Nodes from a parsed same-origin page, never innerHTML (rule 7).
             var fresh = document.importNode(nu, true);
-            // Keep each <details> the way the user left it (open or closed), matched by position.
+            // Keep each <details> open or closed as the user left it.
             var was = old.querySelectorAll("details"), now = fresh.querySelectorAll("details");
             for (var j = 0; j < was.length && j < now.length; j++) now[j].open = was[j].open;
             old.replaceWith(fresh);
@@ -95,6 +96,9 @@
     }
   });
 
+  document.querySelectorAll("[data-live]").forEach(function (el) {
+    src[el.id] = el.outerHTML; // before times() rewrites the <time> text
+  });
   times();
   setInterval(times, 30000);
   delay = every(document);

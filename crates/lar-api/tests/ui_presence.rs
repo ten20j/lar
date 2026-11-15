@@ -175,7 +175,7 @@ async fn with_no_trackers_the_page_says_how_to_add_people() {
 }
 
 #[tokio::test]
-async fn the_status_page_line_appears_only_with_trackers() {
+async fn the_home_page_lists_people_only_with_trackers() {
     let (_, bare) = get(Arc::new(FakeHub::new()), "/ui/").await;
     assert!(!bare.contains("/ui/presence"));
 
@@ -183,13 +183,19 @@ async fn the_status_page_line_appears_only_with_trackers() {
     people(&hub);
     let (_, body) = get(hub.clone(), "/ui/").await;
     assert!(body.contains(r#"<a href="/ui/presence">"#));
-    assert!(body.contains(": Jim</p>"));
+    assert!(
+        body.contains(r#"<span class="name">Jim</span> <span class="ok">Home"#),
+        "{body}"
+    );
 
     hub.set_states(vec![state("device_tracker.jim", "not_home", json!({}))]);
     let (_, body) = get(hub.clone(), "/ui/").await;
-    assert!(body.contains(": nobody</p>"));
+    assert!(body.contains(">Away"), "{body}");
 
     hub.set_states(vec![state("device_tracker.jim", "unavailable", json!({}))]);
     let (_, body) = get(hub, "/ui/").await;
-    assert!(body.contains(": unknown</p>"));
+    assert!(
+        body.contains(r#"<span class="bad">Unavailable</span>"#),
+        "{body}"
+    );
 }
