@@ -19,6 +19,10 @@ fn default_outage() -> u64 {
     120
 }
 
+fn default_radio_silent() -> u64 {
+    120
+}
+
 /// The contents of `plugins/zwave.yaml`.
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +39,12 @@ pub struct ZwaveConfig {
     #[serde(default = "default_outage")]
     #[schemars(extend("x-lar-advanced" = true))]
     pub outage_secs: u64,
+    /// Minutes in which no sensor at all is heard before Lar restarts the stick's radio with a
+    /// soft reset and reports the stick down (default 120, D125). Sensors report about once an
+    /// hour, so silence from all of them means the stick stopped hearing.
+    #[serde(default = "default_radio_silent")]
+    #[schemars(extend("x-lar-advanced" = true))]
+    pub radio_silent_after_minutes: u64,
     /// The sensors Lar makes entities for.
     #[serde(default)]
     pub nodes: Vec<NodeConfig>,
@@ -140,6 +150,9 @@ pub fn validate(cfg: &ZwaveConfig) -> Result<ControllerConfig, String> {
     }
     if cfg.outage_secs == 0 {
         return Err("outage_secs must be greater than 0".into());
+    }
+    if cfg.radio_silent_after_minutes == 0 {
+        return Err("radio_silent_after_minutes must be greater than 0".into());
     }
     let keys = Keys {
         s2_access_control: parse_key("keys.s2_access_control", &cfg.keys.s2_access_control)?,

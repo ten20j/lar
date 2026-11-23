@@ -15,6 +15,7 @@ struct State {
     script: VecDeque<Result<Opened, Error>>,
     opens: usize,
     closed: usize,
+    soft_resets: usize,
     stats: Vec<NodeStats>,
 }
 
@@ -90,6 +91,11 @@ impl FakeStick {
         lock(&self.state).opens
     }
 
+    /// How many times `soft_reset` was called on an opened stick.
+    pub fn soft_resets(&self) -> usize {
+        lock(&self.state).soft_resets
+    }
+
     /// How many times `close` was called on an opened stick.
     pub fn closed(&self) -> usize {
         lock(&self.state).closed
@@ -119,6 +125,11 @@ struct FakeControl {
 impl Control for FakeControl {
     async fn stats(&self) -> Vec<NodeStats> {
         lock(&self.state).stats.clone()
+    }
+
+    async fn soft_reset(&self) -> Result<(), Error> {
+        lock(&self.state).soft_resets += 1;
+        Ok(())
     }
 
     async fn close(&self) {

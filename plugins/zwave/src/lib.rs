@@ -101,6 +101,8 @@ pub struct Opened {
 pub trait Control: Send + Sync + 'static {
     /// Counters for every node heard from.
     async fn stats(&self) -> Vec<lar_zwave::NodeStats>;
+    /// D125: restarts the stick's Z-Wave chip. Close the stick afterwards.
+    async fn soft_reset(&self) -> Result<(), lar_zwave::Error>;
     /// Closes the stick.
     async fn close(&self);
 }
@@ -116,6 +118,12 @@ const TICK: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// How long `close` may take when the plugin stops.
 const CLOSE_CAP: Duration = Duration::from_secs(1);
+/// How long to wait after a soft reset before opening the stick again (D125). Z-Wave JS waits
+/// for the Serial API Started frame or 1.5 s; opening re-runs the whole start-up, so a few
+/// seconds more cost nothing.
+const RESET_WAIT: Duration = Duration::from_secs(5);
+/// How long the soft reset may take before the stick is closed anyway.
+const RESET_CAP: Duration = Duration::from_secs(5);
 /// Undecryptable frames in a row from one node before health says so.
 const UNDECRYPTABLE_LIMIT: u32 = 3;
 
@@ -151,6 +159,8 @@ struct Inner {
     stick: Arc<dyn Stick>,
     nodes: Vec<NodeRt>,
     outage_secs: f64,
+    /// D125: seconds in which no node at all is heard before the radio counts as silent.
+    radio_silent_secs: f64,
     redact: Redactor,
     shared: Mutex<Shared>,
 }
@@ -243,6 +253,9 @@ impl Inner {
             quiet: BTreeSet::new(),
             outage: false,
             down_since: Some(started),
+            radio_heard: started,
+            radio_silent: false,
+            radio_reset_sent: false,
             stick_down: None,
             undecryptable: BTreeMap::new(),
             reset: BTreeSet::new(),
@@ -260,6 +273,8 @@ enum Ended {
     Cancelled,
     /// The stick went away.
     Lost,
+    /// D125: the radio was silent, so the stick got a soft reset and was closed.
+    Reset,
 }
 
 /// The state of `run`, which only `run` touches.
@@ -278,6 +293,14 @@ struct Loop<'a> {
     outage: bool,
     /// Since when the stick has been unreachable; `None` while it is open.
     down_since: Option<Timestamp>,
+    /// D125: when any node was last heard, or the stick last opened if that is later.
+    radio_heard: Timestamp,
+    /// D125: no node has been heard for `radio_silent_secs`; every entity is unavailable and
+    /// the plugin is down until any node speaks.
+    radio_silent: bool,
+    /// D125: the soft reset for this silence was sent. One per silence: a second would not
+    /// help, and the health message already asks for the stick to be unplugged.
+    radio_reset_sent: bool,
     /// Why the stick is not open.
     stick_down: Option<String>,
     /// Undecryptable frames in a row, per node.
@@ -296,6 +319,17 @@ fn device_class(role: Role) -> &'static str {
         Role::Leak => "moisture",
         Role::Freeze => "cold",
         Role::Battery => "battery",
+    }
+}
+
+/// "2 hours", "90 minutes": a silence window for messages.
+fn minutes_text(secs: f64) -> String {
+    let minutes = (secs / 60.0).round() as u64;
+    match minutes {
+        60 => "1 hour".into(),
+        m if m % 60 == 0 => format!("{} hours", m / 60),
+        1 => "1 minute".into(),
+        m => format!("{m} minutes"),
     }
 }
 
@@ -325,6 +359,13 @@ impl Loop<'_> {
                     match self.session(o).await {
                         Ended::Cancelled => return,
                         Ended::Lost => {}
+                        Ended::Reset => {
+                            // The chip is restarting: give it time before the next start-up.
+                            if !self.wait_until(Instant::now() + RESET_WAIT).await {
+                                return;
+                            }
+                            continue;
+                        }
                     }
                 }
                 Err(e) => {
@@ -390,6 +431,8 @@ impl Loop<'_> {
         self.stick_down = None;
         self.down_since = None;
         self.outage = false;
+        // A fresh start-up gives the radio a full window again (D125).
+        self.radio_heard = self.ctx.now();
         self.refresh();
         loop {
             tokio::select! {
@@ -414,9 +457,60 @@ impl Loop<'_> {
                         return Ended::Lost;
                     }
                 },
-                _ = self.ticker.tick() => self.tick(),
+                _ = self.ticker.tick() => {
+                    self.tick();
+                    if self.check_radio() {
+                        self.soft_reset(&control).await;
+                        return Ended::Reset;
+                    }
+                }
             }
         }
+    }
+
+    /// D125: marks the radio silent once no node has been heard for `radio_silent_secs`.
+    /// `true` means a soft reset is due now.
+    fn check_radio(&mut self) -> bool {
+        if self.inner.nodes.is_empty() {
+            return false;
+        }
+        let silent = self
+            .ctx
+            .now()
+            .duration_since(self.radio_heard)
+            .as_secs_f64();
+        if silent < self.inner.radio_silent_secs {
+            return false;
+        }
+        if !self.radio_silent {
+            self.radio_silent = true;
+            tracing::warn!(
+                "zwave: no sensor heard for {}; the stick's radio seems stuck",
+                minutes_text(self.inner.radio_silent_secs)
+            );
+            self.refresh();
+        }
+        !self.radio_reset_sent
+    }
+
+    /// D125: sends the soft reset and closes the stick; `run` opens it again.
+    async fn soft_reset(&mut self, control: &Arc<dyn Control>) {
+        self.radio_reset_sent = true;
+        tracing::warn!("zwave: sending the stick a soft reset");
+        match tokio::time::timeout(RESET_CAP, control.soft_reset()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                let text = self.inner.redact.apply(&e.to_string());
+                tracing::warn!("zwave: the soft reset failed: {text}");
+            }
+            Err(_) => tracing::warn!("zwave: the soft reset got no answer"),
+        }
+        {
+            let mut s = self.inner.shared();
+            s.control = None;
+            s.stick_text = None;
+        }
+        let _ = tokio::time::timeout(CLOSE_CAP, control.close()).await;
     }
 
     /// Records that a node spoke, whatever it said (D71).
@@ -428,6 +522,13 @@ impl Loop<'_> {
     }
 
     fn on_event(&mut self, ev: &Event) {
+        // Anything at all from a node means the radio hears (D125).
+        self.radio_heard = self.ctx.now();
+        if self.radio_silent {
+            tracing::info!("zwave: a sensor was heard again; the radio works");
+        }
+        self.radio_silent = false;
+        self.radio_reset_sent = false;
         match ev {
             Event::Heard { node } => self.heard(*node),
             Event::Undecryptable { node, reason } => {
@@ -516,7 +617,8 @@ impl Loop<'_> {
     fn publish(&mut self) {
         for rt in &self.inner.nodes {
             for (id, role) in &rt.entities {
-                let desired = if self.outage || self.quiet.contains(&rt.cfg.id) {
+                let desired = if self.outage || self.radio_silent || self.quiet.contains(&rt.cfg.id)
+                {
                     Some(("unavailable".to_string(), base_attrs(*role, rt.cfg.id)))
                 } else if let Some(v) = self.known.get(id) {
                     Some(v.clone())
@@ -549,6 +651,13 @@ impl Loop<'_> {
     fn update_health(&mut self) {
         let health = if let Some(reason) = &self.stick_down {
             Health::Down(reason.clone())
+        } else if self.radio_silent {
+            Health::Down(format!(
+                "No Z-Wave sensor has been heard for {}. Lar sent the stick a soft reset to \
+                 restart its radio. If no \"recovered\" message follows within about an hour, \
+                 unplug the stick, wait 10 seconds and plug it back in.",
+                minutes_text(self.inner.radio_silent_secs)
+            ))
         } else {
             let mut reasons: Vec<String> = self
                 .undecryptable
@@ -669,6 +778,7 @@ impl Integration for Zwave {
             stick,
             nodes,
             outage_secs: cfg.outage_secs as f64,
+            radio_silent_secs: cfg.radio_silent_after_minutes as f64 * 60.0,
             redact: Redactor::new(secrets),
             shared: Mutex::new(Shared::default()),
         }));

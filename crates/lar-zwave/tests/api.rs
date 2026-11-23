@@ -421,6 +421,7 @@ fn every_builder_stays_inside_allowed() {
         add_node(AddMode::Stop),
         remove_node(RemoveMode::Any),
         remove_node(RemoveMode::Stop),
+        soft_reset(),
     ];
     for f in &frames {
         assert!(ALLOWED.contains(&f.func), "0x{:02X} not allowed", f.func);
@@ -461,4 +462,12 @@ fn dangerous_functions_are_not_allowed_and_have_no_name() {
         assert_ne!(nvm(op).payload[0], 0x02);
         assert_ne!(nvm_ext(op).payload[0], 0x02);
     }
+}
+
+#[test]
+fn soft_reset_is_a_bare_request_for_function_0x08() {
+    let f = soft_reset();
+    assert_eq!(f.func, 0x08);
+    assert_eq!(f.kind, FrameType::Request);
+    assert!(f.payload.is_empty());
 }

@@ -380,3 +380,14 @@ async fn open_live() {
     println!("{:#?}", ctrl.info());
     ctrl.close().await;
 }
+
+#[tokio::test]
+async fn soft_reset_sends_function_0x08_and_returns_on_the_ack() {
+    let rig = rig(&[]).await;
+    tokio::time::timeout(Duration::from_secs(2), rig.ctrl.soft_reset())
+        .await
+        .expect("done within 2 s")
+        .expect("the stick ACKed");
+    assert_eq!(rig.stick.functions().last(), Some(&0x08));
+    assert!(ALLOWED.contains(&0x08));
+}

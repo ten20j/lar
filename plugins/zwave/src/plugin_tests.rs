@@ -309,7 +309,12 @@ async fn an_unconfigured_node_publishes_nothing_and_is_listed() {
 async fn a_quiet_node_goes_unavailable_and_comes_back_with_its_last_values() {
     let (rig, tx) = Rig::working().await;
     rig.send(&tx, door(9, true)).await;
-    rig.step_by(25 * HOUR - 60, 60).await;
+    // The kitchen sink keeps reporting, so the radio is not silent (D125).
+    for _ in 0..24 {
+        rig.step_by(HOUR, 60).await;
+        rig.send(&tx, Event::Heard { node: 14 }).await;
+    }
+    rig.step_by(HOUR - 60, 60).await;
     assert_eq!(rig.state("binary_sensor.front_door"), "on");
     rig.step_by(60, 60).await;
     assert_eq!(rig.state("binary_sensor.front_door"), "unavailable");
@@ -493,4 +498,79 @@ async fn no_key_text_reaches_debug_or_health() {
         assert!(!format!("{h:?}").contains(KEY), "{h:?}");
     }
     assert!(matches!(rig.health().last(), Some(Health::Down(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_radio_gets_one_soft_reset_and_reports_down_until_a_sensor_speaks() {
+    let stick = FakeStick::new();
+    let first = stick.push_open(FakeStick::sample_info(&[9, 14]));
+    let second = stick.push_open(FakeStick::sample_info(&[9, 14]));
+    let rig = Rig::start(stick, None).await;
+    rig.send(&first, door(9, true)).await;
+    rig.step_by(2 * HOUR - 60, 60).await;
+    assert_eq!(rig.stick.soft_resets(), 0, "not yet");
+    assert_eq!(rig.state("binary_sensor.front_door"), "on");
+    rig.step_by(60, 60).await;
+    // Two hours with no node: soft reset, stick closed, everything unavailable, down.
+    assert_eq!(rig.stick.soft_resets(), 1);
+    assert_eq!(rig.stick.closed(), 1);
+    for id in ALL {
+        assert_eq!(rig.state(id), "unavailable", "{id}");
+    }
+    match rig.health().last() {
+        Some(Health::Down(text)) => {
+            assert!(text.contains("2 hours"), "{text}");
+            assert!(text.contains("unplug the stick"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The stick opens again after the reset wait, and stays down while nothing is heard.
+    assert_eq!(rig.stick.opens(), 1);
+    rig.step(5).await;
+    assert_eq!(rig.stick.opens(), 2);
+    assert!(matches!(rig.health().last(), Some(Health::Down(_))));
+    assert_eq!(rig.state("binary_sensor.front_door"), "unavailable");
+    // A second silent window brings no second reset.
+    rig.step_by(3 * HOUR, 60).await;
+    assert_eq!(rig.stick.soft_resets(), 1);
+    assert_eq!(rig.stick.opens(), 2);
+    // Any frame heals it, with the last known values.
+    rig.send(&second, Event::Heard { node: 14 }).await;
+    assert_eq!(rig.health().last(), Some(&Health::Ok));
+    assert_eq!(rig.state("binary_sensor.front_door"), "on");
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_healed_silence_the_next_silence_gets_its_own_reset() {
+    let stick = FakeStick::new();
+    let first = stick.push_open(FakeStick::sample_info(&[9]));
+    let _second = stick.push_open(FakeStick::sample_info(&[9]));
+    let third = stick.push_open(FakeStick::sample_info(&[9]));
+    let _fourth = stick.push_open(FakeStick::sample_info(&[9]));
+    let rig = Rig::start(stick, None).await;
+    rig.settle().await;
+    drop(first);
+    rig.settle().await;
+    rig.step(1).await;
+    assert_eq!(rig.stick.opens(), 2);
+    rig.step_by(2 * HOUR, 60).await;
+    assert_eq!(rig.stick.soft_resets(), 1);
+    // The reset closed the second session; the third one hears a node.
+    rig.step(5).await;
+    assert_eq!(rig.stick.opens(), 3);
+    rig.send(&third, Event::Heard { node: 9 }).await;
+    assert_eq!(rig.health().last(), Some(&Health::Ok));
+    rig.step_by(2 * HOUR, 60).await;
+    assert_eq!(rig.stick.soft_resets(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn hourly_reports_keep_the_radio_from_counting_as_silent() {
+    let (rig, tx) = Rig::working().await;
+    for _ in 0..6 {
+        rig.step_by(HOUR, 60).await;
+        rig.send(&tx, Event::Heard { node: 9 }).await;
+    }
+    assert_eq!(rig.stick.soft_resets(), 0);
+    assert_eq!(rig.health().last(), Some(&Health::Ok));
 }

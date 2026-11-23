@@ -745,6 +745,18 @@ impl Controller {
         inclusion::exclude(self, wait, ui).await
     }
 
+    /// D125: restarts the stick's Z-Wave chip, for a radio that stopped hearing nodes. The
+    /// stick keeps its network. Close the controller afterwards and open it again once the chip
+    /// is back: the reply to the old start-up is no longer valid.
+    pub async fn soft_reset(&self) -> Result<(), Error> {
+        let _gate = self.inner.tx_gate.lock().await;
+        self.inner
+            .link
+            .request(api::soft_reset(), Expect::AckOnly)
+            .await
+            .map(|_| ())
+    }
+
     /// Closes the port; the event receiver then ends.
     pub async fn close(&self) {
         self.inner.link.close().await;

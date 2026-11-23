@@ -14,6 +14,8 @@ pub mod func {
     pub const GET_CONTROLLER_CAPABILITIES: u8 = 0x05;
     /// Serial API Get Capabilities.
     pub const GET_SERIAL_API_CAPABILITIES: u8 = 0x07;
+    /// Serial API Soft Reset: the stick's Z-Wave chip restarts (D125).
+    pub const SOFT_RESET: u8 = 0x08;
     /// Serial API Setup (RF region, node id size).
     pub const SERIAL_API_SETUP: u8 = 0x0B;
     /// Set RF Receive Mode: the radio on or off.
@@ -42,9 +44,10 @@ pub mod func {
 
 /// D62: the only functions the host ever sends. The two NVM functions (0x2E, 0x3D) are allowed
 /// only because their builders have no write form; there is still no encoder for SetDefault,
-/// failed-node handling, learn mode, NVM write or firmware update.
+/// failed-node handling, learn mode, NVM write or firmware update. Soft Reset (0x08) restarts
+/// the chip and keeps the network (D125).
 pub const ALLOWED: &[u8] = &[
-    0x02, 0x05, 0x07, 0x0B, 0x10, 0x13, 0x15, 0x20, 0x2E, 0x3D, 0x41, 0x4A, 0x4B,
+    0x02, 0x05, 0x07, 0x08, 0x0B, 0x10, 0x13, 0x15, 0x20, 0x2E, 0x3D, 0x41, 0x4A, 0x4B,
 ];
 
 /// What Serial API Get Capabilities returned.
@@ -305,6 +308,15 @@ pub fn parse_serial_api_capabilities(frame: &Frame) -> Result<SerialApiCapabilit
             .filter_map(|n| u8::try_from(n).ok())
             .collect(),
     })
+}
+
+/// Serial API Soft Reset (D125): the stick's Z-Wave chip restarts, as after a power cycle. The
+/// network, its nodes and its keys stay in the stick's NVM. The stick only ACKs; it then starts
+/// again and its Serial API is not ready for a moment (Z-Wave JS `Driver.softReset` waits for
+/// the Serial API Started frame, or 1.5 s on older sticks). On sticks whose chip speaks USB
+/// itself, the port also disappears and comes back.
+pub fn soft_reset() -> Frame {
+    Frame::request(func::SOFT_RESET, vec![])
 }
 
 /// Get Version.

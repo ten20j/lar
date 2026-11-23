@@ -53,6 +53,8 @@ For a door sensor named "Front door": `binary_sensor.front_door` (`on` is open),
 
 An entity becomes `unavailable` when its sensor was silent for `quiet_after_hours` (25 by default). All entities become `unavailable` when the stick has been unreachable for `outage_secs`. The plugin checks these rules once a minute.
 
+If no sensor at all has been heard for `radio_silent_after_minutes` (120 by default), the stick's radio has probably stopped hearing, even though the stick still answers. Lar then sends the stick a soft reset, which restarts its Z-Wave chip and keeps the network, and opens it again. Every entity is `unavailable` and the plugin is down until any sensor speaks, so the monitor sends "Lar: zwave is down" after 10 minutes and "Lar: zwave recovered" when a sensor is heard. If no "recovered" message comes within about an hour, unplug the stick, wait 10 seconds and plug it back in (D125).
+
 ## Alerts
 
 A leak or freeze sensor that turns `on` sends an ntfy push at priority 5 (`automations/leak_alert.yaml`). A sensor that is `unavailable` for 30 minutes sends one at priority 4 (`automations/zwave_quiet_alert.yaml`). Both automations list their entities by name, so update the lists when you change the nodes. Door sensors send nothing: that is for the alarm in a later phase.

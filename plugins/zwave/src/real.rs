@@ -43,6 +43,10 @@ impl Control for RealControl {
         self.controller.stats().await
     }
 
+    async fn soft_reset(&self) -> Result<(), Error> {
+        self.controller.soft_reset().await
+    }
+
     async fn close(&self) {
         self.controller.close().await;
     }
