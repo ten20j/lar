@@ -1,9 +1,17 @@
 name: CI
 
+# Pushes to main get the fast Linux checks only. The macOS tests, the cross builds and the
+# footprint run (about 80% of the minutes) run on pull requests, on demand and once a week.
+# macOS minutes count ten times against the free 2,000 a month.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+  schedule:
+    - cron: '0 12 * * 0'   # Sundays, 04:00 Pacific
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,12 +37,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # Folded in from its own job: one runner instead of two, so one fewer rounded-up minute.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
 
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -43,15 +55,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
-  deny:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-
   cross:
+    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +93,7 @@ jobs:
           if-no-files-found: error
 
   footprint:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
